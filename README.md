@@ -135,6 +135,60 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 
 ---
 
+### 📋 Meeting Context & Glossary Formats
+
+You can pass reusable team/project context and domain terminology before running the pipeline. Terms in **Participants** and **Glossary** are automatically forwarded to `faster-whisper` (`hotwords`) and used silently by the LLM for accurate spelling and action-item attribution (never echoed as a glossary bullet).
+
+#### Inline CLI flags
+```bash
+uv run clerk meeting.mp4 --gpu \
+  --context "Weekly backend sprint planning for the Q4 Kubernetes migration." \
+  --glossary "Kubernetes, PostgreSQL, LGPD, SLA"
+```
+
+#### `--glossary` file (`.txt` or `.md` — comma-separated, one per line, or mixed; `#` comments ignored)
+```text
+# Core infrastructure terms
+Kubernetes, PostgreSQL, Redis
+LGPD
+UI/UX
+```
+```bash
+uv run clerk meeting.mp4 --glossary team_glossary.txt
+```
+
+#### `--context-file` (`.md`, `.txt`, or `.json`)
+
+- **Markdown (`.md`)** — supports optional `## Participantes` / `## Participants`, `## Contexto` / `## Context`, and `## Glossário` / `## Glossary` headings:
+  ```markdown
+  ## Participantes
+  Ana Lima, Carlos Souza, Fernanda Costa
+
+  ## Contexto
+  Reunião semanal de alinhamento entre o time de backend e produto sobre a migração para Kubernetes.
+
+  ## Glossário
+  Kubernetes, PostgreSQL, LGPD, SLA
+  ```
+- **Plain text (`.txt`)** — loaded directly as meeting background/objective.
+- **JSON (`.json`)** — same schema as the auto-saved `<stem>_context.json` sidecar:
+  ```json
+  {
+    "participants": ["Ana Lima", "Carlos Souza"],
+    "background": "Weekly backend sprint planning for Q4 migration.",
+    "glossary": ["Kubernetes", "PostgreSQL", "LGPD"],
+    "replacements": {
+      "Kubernets": "Kubernetes"
+    }
+  }
+  ```
+
+```bash
+uv run clerk meeting.mp4 --gpu --context-file team_context.md --consolidate
+```
+
+---
+
 ### ⚡ Isolated Step Execution
 
 You can run individual stages of the pipeline independently without re-executing the entire workflow:
