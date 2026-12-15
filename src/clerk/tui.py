@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -11,6 +11,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
+from textual.theme import BUILTIN_THEMES
 from textual.widgets import Button, Footer, Header, Input, Label, Markdown, Select, Static, TextArea
 
 from .backends import DEFAULT_LLM_MODEL, LLMBackend, get_backend
@@ -32,6 +33,32 @@ from .srt_search import search_srt_file
 from .summarize import get_summary_config
 
 logger = logging.getLogger(__name__)
+
+
+CLERK_ANSI_THEME = replace(
+    BUILTIN_THEMES["ansi-dark"],
+    name="clerk-ansi",
+    primary="ansi_magenta",
+    secondary="ansi_cyan",
+    accent="ansi_magenta",
+)
+
+
+def _scroll_container_vim(container: VerticalScroll, action: str) -> None:
+    """Applies Vim-compatible vertical scroll motions to a Textual VerticalScroll widget."""
+    half_page = max(1, container.size.height // 2)
+    if action == "down":
+        container.scroll_relative(y=1, animate=False)
+    elif action == "up":
+        container.scroll_relative(y=-1, animate=False)
+    elif action == "half_down":
+        container.scroll_relative(y=half_page, animate=False)
+    elif action == "half_up":
+        container.scroll_relative(y=-half_page, animate=False)
+    elif action == "top":
+        container.scroll_home(animate=False)
+    elif action == "bottom":
+        container.scroll_end(animate=False)
 
 
 @dataclass(frozen=True)
@@ -298,7 +325,15 @@ class DiffConfirmModal(ModalScreen[bool]):
     }
     """
 
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "discard", "Close")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "discard", "Close"),
+        Binding("j", "vim_down", "Down", show=False),
+        Binding("k", "vim_up", "Up", show=False),
+        Binding("ctrl+d", "vim_half_down", "Half Down", show=False),
+        Binding("ctrl+u", "vim_half_up", "Half Up", show=False),
+        Binding("g", "vim_top", "Top", show=False),
+        Binding("G", "vim_bottom", "Bottom", show=False),
+    ]
 
     def __init__(self, title: str, diff_text: str, confirm_mode: bool = True) -> None:
         super().__init__()
@@ -317,6 +352,24 @@ class DiffConfirmModal(ModalScreen[bool]):
                     yield Button("Accept & Save", variant="success", id="accept-btn")
                 else:
                     yield Button("Close", variant="primary", id="discard-btn")
+
+    def action_vim_down(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "down")
+
+    def action_vim_up(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "up")
+
+    def action_vim_half_down(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "half_down")
+
+    def action_vim_half_up(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "half_up")
+
+    def action_vim_top(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "top")
+
+    def action_vim_bottom(self) -> None:
+        _scroll_container_vim(self.query_one("#diff-scroll", VerticalScroll), "bottom")
 
     @on(Button.Pressed, "#accept-btn")
     def _on_accept(self) -> None:
@@ -354,7 +407,16 @@ class SearchSrtModal(ModalScreen[None]):
     }
     """
 
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "close", "Close")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "close", "Close"),
+        Binding("j", "vim_down", "Down", show=False),
+        Binding("k", "vim_up", "Up", show=False),
+        Binding("ctrl+d", "vim_half_down", "Half Down", show=False),
+        Binding("ctrl+u", "vim_half_up", "Half Up", show=False),
+        Binding("g", "vim_top", "Top", show=False),
+        Binding("G", "vim_bottom", "Bottom", show=False),
+        Binding("/", "focus_search", "Search", show=False),
+    ]
 
     def __init__(self, srt_path: Path | None) -> None:
         super().__init__()
@@ -373,6 +435,27 @@ class SearchSrtModal(ModalScreen[None]):
                 yield Static(initial, id="search-results")
             with Horizontal(classes="modal-buttons"):
                 yield Button("Close", variant="primary", id="close-btn")
+
+    def action_focus_search(self) -> None:
+        self.query_one("#search-input", Input).focus()
+
+    def action_vim_down(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "down")
+
+    def action_vim_up(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "up")
+
+    def action_vim_half_down(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "half_down")
+
+    def action_vim_half_up(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "half_up")
+
+    def action_vim_top(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "top")
+
+    def action_vim_bottom(self) -> None:
+        _scroll_container_vim(self.query_one("#search-results-scroll", VerticalScroll), "bottom")
 
     @on(Input.Submitted, "#search-input")
     def _on_search(self, event: Input.Submitted) -> None:
@@ -402,6 +485,14 @@ class ClerkRefineApp(App[None]):
     CSS = """
     Screen {
         layout: vertical;
+        background: ansi_default;
+    }
+    Header {
+        background: ansi_default;
+        color: ansi_magenta;
+    }
+    Footer {
+        background: ansi_default;
     }
     #main-body {
         height: 1fr;
@@ -410,25 +501,38 @@ class ClerkRefineApp(App[None]):
         width: 3fr;
         border: round $primary;
         padding: 1 2;
+        background: ansi_default;
+    }
+    #ata-markdown {
+        background: ansi_default;
     }
     #sidebar {
         width: 1fr;
         min-width: 30;
         border: round $secondary;
         padding: 1 2;
+        background: ansi_default;
     }
     #status-banner {
         margin-top: 1;
         padding: 1;
-        border: solid $accent;
+        border: round $accent;
+        background: ansi_default;
     }
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("j", "vim_down", "Down", show=False),
+        Binding("k", "vim_up", "Up", show=False),
+        Binding("ctrl+d", "vim_half_down", "Half Down", show=False),
+        Binding("ctrl+u", "vim_half_up", "Half Up", show=False),
+        Binding("g", "vim_top", "Top", show=False),
+        Binding("G", "vim_bottom", "Bottom", show=False),
         Binding("f", "fix_term", "Fix Term"),
         Binding("c", "edit_context", "Context"),
-        Binding("r", "refine_section", "Refine Section"),
-        Binding("g", "regenerate_ata", "Re-generate"),
+        Binding("r", "refine_section", "Refine"),
+        Binding("R", "regenerate_ata", "Re-generate"),
+        Binding("/", "search_srt", "Search", show=False),
         Binding("s", "search_srt", "Search SRT"),
         Binding("d", "show_diff", "Diff"),
         Binding("u", "undo", "Undo"),
@@ -462,6 +566,9 @@ class ClerkRefineApp(App[None]):
         self.current_ata = self.initial_ata
         self.undo_stack: list[UndoSnapshot] = []
         self._busy = False
+        self.register_theme(CLERK_ANSI_THEME)
+        self.theme = CLERK_ANSI_THEME.name
+        self.ansi_color = True
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
@@ -661,6 +768,24 @@ class ClerkRefineApp(App[None]):
         if snap.srt_text is not None and self.srt_path is not None:
             self.srt_path.write_text(snap.srt_text, encoding="utf-8")
         self._refresh_ui(f"Undid: {snap.description}")
+
+    def action_vim_down(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "down")
+
+    def action_vim_up(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "up")
+
+    def action_vim_half_down(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "half_down")
+
+    def action_vim_half_up(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "half_up")
+
+    def action_vim_top(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "top")
+
+    def action_vim_bottom(self) -> None:
+        _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "bottom")
 
     def action_quit_app(self) -> None:
         if self._busy:

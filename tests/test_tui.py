@@ -191,7 +191,7 @@ def test_tui_regenerate_ata_and_accept_diff(tmp_path: Path) -> None:
 
     async def _run() -> None:
         async with app.run_test() as pilot:
-            await pilot.press("g")
+            await pilot.press("R")
             await app.workers.wait_for_complete()
             await pilot.pause()
 
@@ -199,6 +199,49 @@ def test_tui_regenerate_ata_and_accept_diff(tmp_path: Path) -> None:
             await pilot.pause()
             assert "SERPRO" in ata.read_text(encoding="utf-8")
             assert len(app.undo_stack) == 1
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+
+def test_tui_vim_motions_and_terminal_ansi_theme(tmp_path: Path) -> None:
+    ata = tmp_path / "long_ata.md"
+    ctx_path = tmp_path / "long_context.json"
+    bullets = "\n".join(f"* Ponto detalhado número {i} da reunião técnica." for i in range(1, 60))
+    ata.write_text(f"## Contexto\n{bullets}\n", encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=None,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(90, 24)) as pilot:
+            assert app.theme == "clerk-ansi"
+            scroll = app.query_one("#ata-scroll")
+            assert scroll.scroll_y == 0
+
+            await pilot.press("j")
+            await pilot.press("j")
+            await pilot.pause()
+            assert scroll.scroll_y > 0
+
+            await pilot.press("G")
+            await pilot.pause()
+            bottom_y = scroll.scroll_y
+            assert bottom_y > 2
+
+            await pilot.press("ctrl+u")
+            await pilot.pause()
+            assert scroll.scroll_y < bottom_y
+
+            await pilot.press("g")
+            await pilot.pause()
+            assert scroll.scroll_y == 0
+
             await pilot.press("q")
 
     asyncio.run(_run())
