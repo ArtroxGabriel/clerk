@@ -24,6 +24,7 @@ from .config import (
     resolve_cli_config,
 )
 from .context import MeetingContext, parse_csv_items, parse_glossary_input
+from .healthcheck import run_healthcheck
 from .interactive import resolve_companion_srt, run_interactive_session
 from .pipeline import run_pipeline
 from .ui import (
@@ -31,9 +32,11 @@ from .ui import (
     get_console,
     prompt_recovery_menu,
     render_config_panel,
+    render_healthcheck_report,
     render_markdown_preview,
     render_startup_banner,
     render_status_summary,
+    step_spinner,
 )
 
 app = typer.Typer(add_completion=False)
@@ -334,6 +337,11 @@ def main(
         "--glossary",
         help="Comma-separated domain terms/acronyms (or path to a .txt file) used for Whisper hotwords and LLM prompts.",
     ),
+    skip_healthcheck: bool = typer.Option(
+        False,
+        "--skip-healthcheck",
+        help="Skip Step 0 preflight dependency and service checks before starting the pipeline.",
+    ),
     verbose: bool = typer.Option(False, "--verbose"),
 ) -> None:
     configure_logging(verbose)
@@ -367,6 +375,7 @@ def main(
         context=context,
         context_file=context_file,
         glossary=glossary,
+        skip_healthcheck=skip_healthcheck,
     )
 
     render_startup_banner(
@@ -379,6 +388,18 @@ def main(
 
     if cfg.verbose:
         _print_verbose_config(cfg)
+
+    if not cfg.skip_healthcheck:
+        t_health = time.perf_counter()
+        with step_spinner("Step 0: Running preflight healthcheck..."):
+            health_report = run_healthcheck(cfg)
+        render_healthcheck_report(
+            health_report,
+            elapsed_seconds=time.perf_counter() - t_health,
+            verbose=cfg.verbose,
+        )
+        if not health_report.ok:
+            raise typer.Exit(code=EXIT_ERROR)
 
     is_gpu_mode = cfg.selected_preset in GPU_PRESETS or cfg.whisper_device.lower() in ("cuda", "gpu")
     temp_file: Path | None = None

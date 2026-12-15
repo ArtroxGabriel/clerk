@@ -8,8 +8,16 @@ import pytest
 from typer.testing import CliRunner
 
 from clerk.cli import app, format_time_hhmmssmm
+from clerk.healthcheck import HealthCheckItem, HealthCheckReport
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _stub_healthcheck_ok():
+    ok_report = HealthCheckReport(items=(HealthCheckItem("Preflight", True, "OK"),))
+    with patch("clerk.cli.run_healthcheck", return_value=ok_report):
+        yield
 
 
 def _clean_output(text: str) -> str:
@@ -700,3 +708,42 @@ def test_cli_context_and_glossary_flags_forwarded_to_pipeline(tmp_path: Path) ->
     assert "Prazo em dezembro." in called_ctx.background
     assert "SERPRO" in called_ctx.glossary
     assert "LGPD" in called_ctx.glossary
+
+
+
+def test_cli_step0_healthcheck_failure_aborts_before_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    failed_report = HealthCheckReport(
+        items=(HealthCheckItem("Ollama Server", False, "Cannot connect to Ollama at http://127.0.0.1:11434"),)
+    )
+
+    with (
+        patch("clerk.cli.run_healthcheck", return_value=failed_report) as mock_hc,
+        patch("clerk.cli.run_pipeline") as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file)])
+
+    assert result.exit_code != 0
+    mock_hc.assert_called_once()
+    mock_run.assert_not_called()
+    assert "Preflight Healthcheck" in _clean_output(result.output)
+
+
+def test_cli_skip_healthcheck_bypasses_step0(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    summary_file = tmp_path / "call_ata.md"
+    summary_file.write_text("## Contexto\n* OK.\n", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_healthcheck") as mock_hc,
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {})) as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file), "--skip-healthcheck"])
+
+    assert result.exit_code == 0
+    mock_hc.assert_not_called()
+    mock_run.assert_called_once()

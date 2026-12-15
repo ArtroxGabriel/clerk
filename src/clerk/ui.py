@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
     from .config import ResolvedConfig
+    from .healthcheck import HealthCheckReport
     from .srt_search import SrtMatchWindow
 
 _stdout_console: Console | None = None
@@ -461,3 +462,45 @@ def prompt_edit_confirmation(summary_filename: str, is_interactive: bool | None 
     ]
     selected = questionary.select("Apply proposed update to the Ata?", choices=choices).ask()
     return str(selected) if selected in ("accept", "discard", "adjust") else "discard"
+
+
+def render_healthcheck_report(
+    report: HealthCheckReport,
+    elapsed_seconds: float | None = None,
+    verbose: bool = False,
+    console: Console | None = None,
+) -> None:
+    """Renders Step 0 preflight healthcheck results concisely when healthy, or as a detailed panel on warning/failure/verbose."""
+    out = console or get_console()
+    if report.ok and not report.has_warnings and not verbose:
+        print_step_complete(f"Step 0: Preflight healthcheck passed ({len(report.items)} checks)", elapsed_seconds, console=out)
+        return
+
+    table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 1))
+    table.add_column("Status", width=6, justify="center")
+    table.add_column("Check", style="bold")
+    table.add_column("Detail")
+
+    for item in report.items:
+        if not item.ok:
+            status = "[bold red]✗[/bold red]"
+            detail = f"[red]{item.detail}[/red]"
+        elif item.warning:
+            status = "[bold yellow]⚠[/bold yellow]"
+            detail = f"[yellow]{item.detail}[/yellow]"
+        else:
+            status = "[bold green]✓[/bold green]"
+            detail = item.detail
+        table.add_row(status, item.name, detail)
+
+    border = "red" if not report.ok else ("yellow" if report.has_warnings else "green")
+    title_state = "Failed" if not report.ok else ("Passed with Warnings" if report.has_warnings else "Passed")
+    timing_suffix = f" ({elapsed_seconds:.2f}s)" if elapsed_seconds is not None else ""
+    out.print(
+        Panel(
+            table,
+            title=f"[bold {border}]Step 0 · Preflight Healthcheck ({title_state}){timing_suffix}[/bold {border}]",
+            border_style=border,
+            padding=(0, 1),
+        )
+    )

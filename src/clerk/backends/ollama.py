@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -64,7 +65,13 @@ class OllamaBackend:
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds)
+            host = (urlparse(self.base_url).hostname or "").lower()
+            is_loopback = host in {"127.0.0.1", "localhost", "::1"}
+            self._client = httpx.Client(
+                base_url=self.base_url,
+                timeout=self.timeout_seconds,
+                trust_env=not is_loopback,
+            )
         return self._client
 
     def _attempt_auto_pull(self, client: httpx.Client) -> None:
