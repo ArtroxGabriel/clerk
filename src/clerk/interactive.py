@@ -136,7 +136,7 @@ def build_section_refinement_prompt(
     ]
     if context_block:
         parts.append(
-            "Meeting Context & Confirmed Glossary (authoritative factual reference):\n"
+            "Reference Context (use Spelling Dictionary silently — NEVER output a bullet listing glossary or canonical terms):\n"
             f"<<<MEETING_CONTEXT>>>\n{context_block}\n<<<END MEETING_CONTEXT>>>"
         )
     parts.append(f"Current bullets in '{section_name}':\n<<<CURRENT_SECTION>>>\n{current_text}\n<<<END CURRENT_SECTION>>>")

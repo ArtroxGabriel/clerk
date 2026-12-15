@@ -129,13 +129,23 @@ class MeetingContext:
         if self.background.strip():
             lines.append(f"Background / Objective:\n{self.background.strip()}")
         if self.participants:
-            lines.append(f"Participants: {', '.join(_dedupe_preserve_order(self.participants))}")
+            lines.append(
+                "Participants (reference for attributing actions/names; do NOT list as a roll-call bullet): "
+                f"{', '.join(_dedupe_preserve_order(self.participants))}"
+            )
         canonical_terms = _dedupe_preserve_order(self.glossary + list(self.replacements.values()))
         if canonical_terms:
-            lines.append(f"Canonical Domain Terms / Acronyms: {', '.join(canonical_terms)}")
+            lines.append(
+                "Spelling Dictionary (internal reference ONLY — use these exact spellings when a term "
+                "appears in the transcript; NEVER output a bullet listing glossary or canonical terms): "
+                f"{', '.join(canonical_terms)}"
+            )
         if self.replacements:
             pairs = ", ".join(f"{wrong} -> {right}" for wrong, right in self.replacements.items())
-            lines.append(f"Confirmed Transcription Corrections: {pairs}")
+            lines.append(
+                "Transcription Spelling Fixes (internal reference ONLY — apply silently, NEVER mention in output): "
+                f"{pairs}"
+            )
         return "\n".join(lines)
 
     def format_whisper_hotwords(self) -> str | None:
