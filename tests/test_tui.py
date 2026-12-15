@@ -245,3 +245,77 @@ def test_tui_vim_motions_and_terminal_ansi_theme(tmp_path: Path) -> None:
             await pilot.press("q")
 
     asyncio.run(_run())
+
+
+def test_tui_fix_term_regex_and_case_options(tmp_path: Path) -> None:
+    from textual.widgets import Checkbox
+
+    ata = tmp_path / "sync_ata.md"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text("## Contexto\n* Migração K8s v2 e k8s v3.\n", encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=None,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("f")
+            await pilot.pause()
+            app.screen.query_one("#opt-regex", Checkbox).value = True
+            app.screen.query_one("#opt-word", Checkbox).value = False
+            app.screen.query_one("#wrong-term", Input).value = r"K8s\s+v(\d)"
+            app.screen.query_one("#right-term", Input).value = r"Kubernetes v\1"
+            await pilot.pause()
+            await pilot.click("#apply-btn")
+            await pilot.pause()
+
+            assert "Kubernetes v2 e Kubernetes v3" in ata.read_text(encoding="utf-8")
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+
+def test_tui_consolidate_removes_temp_and_keeps_core_files(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    meta = tmp_path / "sync_metadata.json"
+    srt = tmp_path / "sync_transcript.srt"
+    wav = tmp_path / "sync_normalized.wav"
+    orig = tmp_path / "sync_transcript.srt.orig"
+    ctx_path = tmp_path / "sync_context.json"
+
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    meta.write_text("{}", encoding="utf-8")
+    srt.write_text(SAMPLE_SRT, encoding="utf-8")
+    wav.write_bytes(b"0" * 4096)
+    orig.write_text(SAMPLE_SRT, encoding="utf-8")
+    ctx_path.write_text("{}", encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("C")
+            await pilot.pause()
+            await pilot.click("#confirm-consolidate-btn")
+            await pilot.pause()
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+    assert not wav.exists()
+    assert not orig.exists()
+    assert not ctx_path.exists()
+    assert ata.exists()
+    assert meta.exists()
+    assert srt.exists()

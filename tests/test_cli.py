@@ -747,3 +747,29 @@ def test_cli_skip_healthcheck_bypasses_step0(tmp_path: Path) -> None:
     assert result.exit_code == 0
     mock_hc.assert_not_called()
     mock_run.assert_called_once()
+
+
+
+def test_cli_consolidate_flag_removes_temp_files_after_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    summary_file = out_dir / "call_ata.md"
+    meta_file = out_dir / "call_metadata.json"
+    srt_file = out_dir / "call_transcript.srt"
+    wav_file = out_dir / "call_normalized.wav"
+    for f in (summary_file, meta_file, srt_file, wav_file):
+        f.write_text("ok", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_pipeline", return_value=(srt_file, summary_file, {})),
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file), "--output-dir", str(out_dir), "--consolidate"])
+
+    assert result.exit_code == 0
+    assert not wav_file.exists()
+    assert summary_file.exists()
+    assert meta_file.exists()
+    assert srt_file.exists()

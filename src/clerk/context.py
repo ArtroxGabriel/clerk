@@ -257,17 +257,42 @@ class TermReplacementResult:
         return self.ata_matches + self.srt_matches
 
 
-def _term_pattern(wrong: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<!\w){re.escape(wrong)}(?!\w)", re.IGNORECASE)
+def _term_pattern(
+    wrong: str,
+    *,
+    case_sensitive: bool = False,
+    whole_word: bool = True,
+    use_regex: bool = False,
+) -> re.Pattern[str]:
+    body = wrong if use_regex else re.escape(wrong)
+    if whole_word:
+        body = rf"(?<!\w)(?:{body})(?!\w)"
+    flags = 0 if case_sensitive else re.IGNORECASE
+    return re.compile(body, flags)
 
 
-def replace_term_in_text(text: str, wrong: str, right: str) -> tuple[str, int]:
-    """Deterministically replaces whole-word occurrences of wrong with right (case-insensitive)."""
-    clean_wrong = wrong.strip()
-    clean_right = right.strip()
-    if not clean_wrong or not clean_right or clean_wrong == clean_right:
+def replace_term_in_text(
+    text: str,
+    wrong: str,
+    right: str,
+    *,
+    case_sensitive: bool = False,
+    whole_word: bool = True,
+    use_regex: bool = False,
+) -> tuple[str, int]:
+    """Deterministically replaces occurrences of wrong with right using editor-style match options."""
+    clean_wrong = wrong if use_regex else wrong.strip()
+    clean_right = right if use_regex else right.strip()
+    if not clean_wrong or not clean_right or (not use_regex and clean_wrong == clean_right):
         return text, 0
-    pattern = _term_pattern(clean_wrong)
+    pattern = _term_pattern(
+        clean_wrong,
+        case_sensitive=case_sensitive,
+        whole_word=whole_word,
+        use_regex=use_regex,
+    )
+    if use_regex:
+        return pattern.subn(clean_right, text)
     return pattern.subn(lambda _: clean_right, text)
 
 
@@ -277,14 +302,23 @@ def preview_term_replacement(
     ata_text: str,
     srt_text: str | None = None,
     max_samples: int = 5,
+    *,
+    case_sensitive: bool = False,
+    whole_word: bool = True,
+    use_regex: bool = False,
 ) -> TermReplacementPreview:
     """Computes exact match counts and sample matching lines before modifying files."""
-    clean_wrong = wrong.strip()
-    clean_right = right.strip()
+    clean_wrong = wrong if use_regex else wrong.strip()
+    clean_right = right if use_regex else right.strip()
     if not clean_wrong or not clean_right:
         return TermReplacementPreview(wrong=clean_wrong, right=clean_right, ata_matches=0, srt_matches=0)
 
-    pattern = _term_pattern(clean_wrong)
+    pattern = _term_pattern(
+        clean_wrong,
+        case_sensitive=case_sensitive,
+        whole_word=whole_word,
+        use_regex=use_regex,
+    )
     ata_count = len(pattern.findall(ata_text))
     srt_count = len(pattern.findall(srt_text)) if srt_text else 0
 
@@ -312,12 +346,22 @@ def apply_term_replacement(
     srt_path: Path | None,
     context: MeetingContext,
     context_path: Path | None = None,
+    case_sensitive: bool = False,
+    whole_word: bool = True,
+    use_regex: bool = False,
 ) -> TermReplacementResult:
     """Applies deterministic find/replace to Ata and SRT, saving a one-time .orig SRT backup."""
-    clean_wrong = wrong.strip()
-    clean_right = right.strip()
+    clean_wrong = wrong if use_regex else wrong.strip()
+    clean_right = right if use_regex else right.strip()
     ata_text = summary_path.read_text(encoding="utf-8")
-    updated_ata, ata_matches = replace_term_in_text(ata_text, clean_wrong, clean_right)
+    updated_ata, ata_matches = replace_term_in_text(
+        ata_text,
+        clean_wrong,
+        clean_right,
+        case_sensitive=case_sensitive,
+        whole_word=whole_word,
+        use_regex=use_regex,
+    )
 
     updated_srt: str | None = None
     srt_matches = 0
@@ -325,7 +369,14 @@ def apply_term_replacement(
 
     if srt_path is not None and srt_path.exists():
         srt_text = srt_path.read_text(encoding="utf-8")
-        candidate_srt, srt_matches = replace_term_in_text(srt_text, clean_wrong, clean_right)
+        candidate_srt, srt_matches = replace_term_in_text(
+            srt_text,
+            clean_wrong,
+            clean_right,
+            case_sensitive=case_sensitive,
+            whole_word=whole_word,
+            use_regex=use_regex,
+        )
         if srt_matches > 0:
             orig_backup = srt_path.with_name(f"{srt_path.name}.orig")
             if not orig_backup.exists():
@@ -337,7 +388,7 @@ def apply_term_replacement(
     if ata_matches > 0:
         summary_path.write_text(updated_ata, encoding="utf-8")
 
-    if clean_wrong and clean_right and clean_wrong != clean_right:
+    if not use_regex and clean_wrong and clean_right and clean_wrong != clean_right:
         context.replacements[clean_wrong] = clean_right
         if clean_right.lower() not in {g.lower() for g in context.glossary}:
             context.glossary.append(clean_right)
@@ -351,3 +402,41 @@ def apply_term_replacement(
         srt_matches=srt_matches,
         backup_path=backup_path,
     )
+
+
+def find_consolidatable_files(anchor_path: Path, srt_path: Path | None = None) -> list[Path]:
+    """Finds removable temporary/backup artifacts (.wav, .srt.orig, _context.json) for a meeting stem.
+
+    Always preserves the core deliverables: summary (.md), metadata (_metadata.json), and transcript (.srt).
+    """
+    parent = anchor_path.parent
+    base = _base_stem(anchor_path.stem)
+    candidates: list[Path] = [
+        parent / f"{base}_normalized.wav",
+        parent / f"{base}_transcript.srt.orig",
+        parent / f"{base}.srt.orig",
+        parent / f"{base}_context.json",
+    ]
+    if srt_path is not None:
+        candidates.append(srt_path.with_name(f"{srt_path.name}.orig"))
+
+    seen: set[Path] = set()
+    existing: list[Path] = []
+    for path in candidates:
+        resolved = path.resolve()
+        if resolved not in seen and path.exists() and path.is_file():
+            seen.add(resolved)
+            existing.append(path)
+    return existing
+
+
+def consolidate_outputs(anchor_path: Path, srt_path: Path | None = None) -> list[Path]:
+    """Removes temporary/backup artifacts, keeping only .md, _metadata.json, and .srt deliverables."""
+    removed: list[Path] = []
+    for path in find_consolidatable_files(anchor_path, srt_path=srt_path):
+        try:
+            path.unlink()
+            removed.append(path)
+        except OSError as exc:
+            logger.warning("Failed to remove temporary file %s: %s", path, exc)
+    return removed

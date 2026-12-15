@@ -21,7 +21,7 @@ graph TD
 1. **Audio Extraction**: Converts input files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or YouTube URLs into normalized PCM 16-bit, 16kHz mono `.wav` audio via `ffmpeg` / `yt-dlp`.
 2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`), forwarding optional `--glossary` / `--context-file` terms as `hotwords`, and outputs a timestamped `.srt` subtitle file.
 3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce.
-4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic term find/replace (`CERPRO -> SERPRO`), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and `rg`/`grep` SRT search.
+4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and `rg`/`grep` SRT search.
 
 ---
 
@@ -83,6 +83,7 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--context-file` | `path` | `None` | Path to reusable meeting context file (`.json`, `.md`, or `.txt`) |
 | `--glossary` | `str` | `None` | Comma-separated domain terms/acronyms (or path to a `.txt` file) passed to Whisper `hotwords` and LLM spelling dictionary |
 | `--skip-healthcheck` | `flag` | `False` | Skip Step 0 preflight dependency and service checks before starting the pipeline |
+| `--consolidate` | `flag` | `False` | Remove temporary/backup files (`_normalized.wav`, `.srt.orig`, `_context.json`) after finishing, keeping only `.md`, `_metadata.json`, and `.srt` |
 | `--transcribe-only` | `flag` | `False` | Execute only audio extraction and speech transcription steps |
 | `--summarize-only` | `flag` | `False` | Execute only transcript summarization step (auto-detected if target is `.srt`) |
 | `--prompt` | `str` | `None` | Inline custom summary prompt template (supports `{transcript}` and `{language}`) |
@@ -110,7 +111,7 @@ Because `faster-whisper` transcribes speech without speaker diarization or exter
 
 ```bash
 # 1. Run full pipeline with glossary/context and open the TUI right after
-uv run clerk meeting.mp4 --gpu --glossary "SERPRO, LGPD" --context "Alinhamento de migração" --experimental -i
+uv run clerk meeting.mp4 --gpu --glossary "Kubernetes, PostgreSQL, LGPD" --context "Sprint planning for backend migration" --experimental -i
 
 # 2. Re-summarize an existing .srt without re-transcribing and open the TUI
 uv run clerk output/meeting_transcript.srt --gpu --experimental -i
@@ -122,8 +123,9 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 ### TUI Keybindings & Workflow
 
 - **`j` / `k` / `Ctrl+d` / `Ctrl+u` / `g` / `G`**: Vim-compatible scrolling in the Ata pane, Diff modal, and SRT search results (`/` also opens SRT search).
-- **`f` · Fix Term**: Deterministic case-insensitive whole-word find/replace (e.g. `CERPRO -> SERPRO`) with live match preview across `.srt` + `.md`. Creates a one-time `<stem>_transcript.srt.orig` backup on first transcript edit and records the rule in `<stem>_context.json`.
+- **`f` · Fix Term (Find & Replace)**: Deterministic find/replace (e.g. `Kubernets -> Kubernetes` or regex `K8s\s+v(\d) -> Kubernetes v\1`) with **Match Case (`Aa`)**, **Whole Word (`\b`)**, and **Regex (`.*`)** toggles plus live match preview across `.srt` + `.md`. Creates a one-time `<stem>_transcript.srt.orig` backup on first transcript edit and records non-regex rules in `<stem>_context.json`.
 - **`c` · Context**: Edit participants, meeting background/objective, and glossary terms; persisted immediately to `<stem>_context.json`.
+- **`C` · Consolidate**: Remove temporary/backup files (`_normalized.wav`, `.srt.orig`, `_context.json`) after confirmation, keeping only the final `.md`, `_metadata.json`, and `.srt`.
 - **`r` · Refine Section**: Pick a single section (`Contexto`, `Decisões`, etc.) and describe what's missing or wrong. Sends only that section + context + relevant SRT excerpts to Ollama, stitches only that section back in, and requires unified diff confirmation before saving.
 - **`R` · Re-generate**: Re-runs full summarization using the updated `<stem>_context.json` and corrected `.srt` (requires a companion `.srt`), with diff confirmation before overwriting.
 - **`s` / `/` · Search SRT**: Instant `rg` / `grep` search over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.

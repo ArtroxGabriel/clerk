@@ -146,3 +146,55 @@ def test_term_replacement_preview_and_apply_with_orig_backup(tmp_path: Path) -> 
     assert ctx.replacements == {"CERPRO": "SERPRO"}
     assert "SERPRO" in ctx.glossary
     assert ctx_path.exists()
+
+
+def test_replace_term_options_case_whole_word_and_regex() -> None:
+    text = "K8s cluster and k8s-prod with K8sV2."
+
+    # Match Case = True, Whole Word = True -> only exact "K8s"
+    out_case, n_case = replace_term_in_text(text, "K8s", "Kubernetes", case_sensitive=True, whole_word=True)
+    assert n_case == 1
+    assert out_case == "Kubernetes cluster and k8s-prod with K8sV2."
+
+    # Whole Word = False, Case-insensitive -> matches K8s, k8s, K8s in K8sV2
+    out_sub, n_sub = replace_term_in_text(text, "k8s", "Kubernetes", case_sensitive=False, whole_word=False)
+    assert n_sub == 3
+    assert out_sub == "Kubernetes cluster and Kubernetes-prod with KubernetesV2."
+
+    # Regex with capture group
+    out_rx, n_rx = replace_term_in_text(
+        "Versão K8s v2 e K8s v3.",
+        r"K8s\s+v(\d)",
+        r"Kubernetes v\1",
+        use_regex=True,
+        whole_word=False,
+    )
+    assert n_rx == 2
+    assert out_rx == "Versão Kubernetes v2 e Kubernetes v3."
+
+
+def test_consolidate_outputs_removes_only_temp_and_backup_files(tmp_path: Path) -> None:
+    from clerk.context import consolidate_outputs, find_consolidatable_files
+
+    ata = tmp_path / "sync_ata.md"
+    meta = tmp_path / "sync_metadata.json"
+    srt = tmp_path / "sync_transcript.srt"
+    wav = tmp_path / "sync_normalized.wav"
+    orig = tmp_path / "sync_transcript.srt.orig"
+    ctx = tmp_path / "sync_context.json"
+
+    for f in (ata, meta, srt, wav, orig, ctx):
+        f.write_text("data", encoding="utf-8")
+
+    found = find_consolidatable_files(ata, srt_path=srt)
+    assert {p.name for p in found} == {"sync_normalized.wav", "sync_transcript.srt.orig", "sync_context.json"}
+
+    removed = consolidate_outputs(ata, srt_path=srt)
+    assert len(removed) == 3
+    assert not wav.exists()
+    assert not orig.exists()
+    assert not ctx.exists()
+    # Core deliverables MUST remain intact
+    assert ata.exists()
+    assert meta.exists()
+    assert srt.exists()

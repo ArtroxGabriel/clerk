@@ -27,8 +27,9 @@ These modules power **Clerk v3.0's full-screen Textual TUI** and structured cont
 | Key | Action | Works without `.srt`? |
 |---|---|---|
 | `j` / `k` / `Ctrl+d` / `Ctrl+u` / `g` / `G` | Vim-compatible scrolling (line, half-page, top/bottom) | Yes |
-| `f` | Deterministic find/replace (`CERPRO -> SERPRO`) with live preview | Yes (updates `.md` & context) |
+| `f` | Deterministic Find & Replace (`Kubernets -> Kubernetes`) with **Match Case**, **Whole Word**, and **Regex** toggles + live preview | Yes (updates `.md` & context) |
 | `c` | Edit participants, meeting background, and glossary | Yes |
+| `C` | Consolidate outputs — remove temp/backup files (`.wav`, `.srt.orig`, `_context.json`), keeping only `.md`, `_metadata.json`, and `.srt` | Yes |
 | `r` | Scoped single-section LLM refinement with diff confirmation | Yes (uses section + context) |
 | `R` | Re-generate full Ata from `.srt` + updated context with diff confirmation | Requires `.srt` |
 | `s` / `/` | Search SRT transcript via `rg` / `grep` | Requires `.srt` |

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import ClassVar
@@ -12,12 +13,14 @@ from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.theme import BUILTIN_THEMES
-from textual.widgets import Button, Footer, Header, Input, Label, Markdown, Select, Static, TextArea
+from textual.widgets import Button, Checkbox, Footer, Header, Input, Label, Markdown, Select, Static, TextArea
 
 from .backends import DEFAULT_LLM_MODEL, LLMBackend, get_backend
 from .context import (
     MeetingContext,
     apply_term_replacement,
+    consolidate_outputs,
+    find_consolidatable_files,
     parse_csv_items,
     parse_glossary_input,
     preview_term_replacement,
@@ -88,7 +91,18 @@ def _render_colored_diff(diff_text: str) -> Text:
     return rendered
 
 
-class FixTermModal(ModalScreen[tuple[str, str] | None]):
+@dataclass(frozen=True)
+class TermReplacementRequest:
+    """User-submitted Find & Replace query and editor-style match flags."""
+
+    wrong: str
+    right: str
+    case_sensitive: bool = False
+    whole_word: bool = True
+    use_regex: bool = False
+
+
+class FixTermModal(ModalScreen[TermReplacementRequest | None]):
     """Modal dialog for deterministic find/replace across Ata and SRT with live match preview."""
 
     DEFAULT_CSS = """
@@ -96,19 +110,29 @@ class FixTermModal(ModalScreen[tuple[str, str] | None]):
         align: center middle;
     }
     #fix-dialog {
-        width: 76;
+        width: 78;
         height: auto;
-        max-height: 90%;
+        max-height: 95%;
         border: round $accent;
         background: $surface;
-        padding: 1 2;
+        padding: 0 2;
+    }
+    #fix-options {
+        height: auto;
+        margin-top: 0;
+    }
+    #fix-options Checkbox {
+        margin-right: 2;
+        background: ansi_default;
+        border: none;
+        padding: 0 1 0 0;
     }
     #fix-preview {
-        margin-top: 1;
+        margin-top: 0;
         padding: 0 1;
         border: solid $panel;
         height: auto;
-        max-height: 6;
+        max-height: 4;
     }
     .modal-buttons {
         margin-top: 1;
@@ -129,24 +153,51 @@ class FixTermModal(ModalScreen[tuple[str, str] | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="fix-dialog"):
-            yield Label("[bold cyan]Fix Misheard Term (Deterministic Find & Replace)[/bold cyan]")
-            yield Label("Wrong term (e.g. CERPRO):")
-            yield Input(placeholder="CERPRO", id="wrong-term")
-            yield Label("Correct term (e.g. SERPRO):")
-            yield Input(placeholder="SERPRO", id="right-term")
-            yield Static("Type a wrong and correct term to preview exact matches.", id="fix-preview")
+            yield Label("[bold cyan]Find & Replace (Deterministic across Ata & SRT)[/bold cyan]")
+            yield Label("Find (e.g. Kubernets or \\bK8s\\b):")
+            yield Input(placeholder="Kubernets", id="wrong-term")
+            yield Label("Replace with (e.g. Kubernetes):")
+            yield Input(placeholder="Kubernetes", id="right-term")
+            with Horizontal(id="fix-options"):
+                yield Checkbox("Match Case (Aa)", value=False, id="opt-case")
+                yield Checkbox("Whole Word (\\b)", value=True, id="opt-word")
+                yield Checkbox("Regex (.*)", value=False, id="opt-regex")
+            yield Static("Type find and replace terms to preview exact matches.", id="fix-preview")
             with Horizontal(classes="modal-buttons"):
                 yield Button("Cancel", id="cancel-btn")
                 yield Button("Apply Replacement", variant="primary", id="apply-btn")
 
+    def _read_request(self) -> TermReplacementRequest:
+        use_regex = self.query_one("#opt-regex", Checkbox).value
+        raw_wrong = self.query_one("#wrong-term", Input).value
+        raw_right = self.query_one("#right-term", Input).value
+        return TermReplacementRequest(
+            wrong=raw_wrong if use_regex else raw_wrong.strip(),
+            right=raw_right if use_regex else raw_right.strip(),
+            case_sensitive=self.query_one("#opt-case", Checkbox).value,
+            whole_word=self.query_one("#opt-word", Checkbox).value,
+            use_regex=use_regex,
+        )
+
     def _update_preview(self) -> None:
-        wrong = self.query_one("#wrong-term", Input).value.strip()
-        right = self.query_one("#right-term", Input).value.strip()
+        req = self._read_request()
         preview_widget = self.query_one("#fix-preview", Static)
-        if not wrong or not right:
-            preview_widget.update("Type both wrong and correct terms to preview matches.")
+        if not req.wrong or not req.right:
+            preview_widget.update("Type both find and replace terms to preview matches.")
             return
-        preview = preview_term_replacement(wrong, right, self._ata_text, self._srt_text)
+        try:
+            preview = preview_term_replacement(
+                req.wrong,
+                req.right,
+                self._ata_text,
+                self._srt_text,
+                case_sensitive=req.case_sensitive,
+                whole_word=req.whole_word,
+                use_regex=req.use_regex,
+            )
+        except re.error as exc:
+            preview_widget.update(f"[red]Invalid regex pattern:[/red] {exc}")
+            return
         lines = [f"Matches -> Ata: {preview.ata_matches} | SRT: {preview.srt_matches} (Total: {preview.total_matches})"]
         lines.extend(preview.sample_lines)
         preview_widget.update("\n".join(lines))
@@ -155,14 +206,23 @@ class FixTermModal(ModalScreen[tuple[str, str] | None]):
     def _on_input_changed(self, _event: Input.Changed) -> None:
         self._update_preview()
 
+    @on(Checkbox.Changed)
+    def _on_checkbox_changed(self, _event: Checkbox.Changed) -> None:
+        self._update_preview()
+
     @on(Button.Pressed, "#apply-btn")
     def _on_apply(self) -> None:
-        wrong = self.query_one("#wrong-term", Input).value.strip()
-        right = self.query_one("#right-term", Input).value.strip()
-        if not wrong or not right or wrong == right:
+        req = self._read_request()
+        if not req.wrong or not req.right or (not req.use_regex and req.wrong == req.right):
             self.query_one("#fix-preview", Static).update("[yellow]Enter two different non-empty terms.[/yellow]")
             return
-        self.dismiss((wrong, right))
+        if req.use_regex:
+            try:
+                re.compile(req.wrong)
+            except re.error as exc:
+                self.query_one("#fix-preview", Static).update(f"[red]Invalid regex pattern:[/red] {exc}")
+                return
+        self.dismiss(req)
 
     @on(Button.Pressed, "#cancel-btn")
     def action_cancel(self) -> None:
@@ -208,11 +268,11 @@ class ContextModal(ModalScreen[MeetingContext | None]):
         with Vertical(id="context-dialog"):
             yield Label("[bold cyan]Edit Meeting Context & Glossary[/bold cyan]")
             yield Label("Participants (comma-separated):")
-            yield Input(value=", ".join(self._meeting_context.participants), placeholder="João Silva, Maria Souza", id="ctx-participants")
+            yield Input(value=", ".join(self._meeting_context.participants), placeholder="Ana Lima, Carlos Souza", id="ctx-participants")
             yield Label("Meeting background / objective (facts known to attendees):")
             yield TextArea(self._meeting_context.background, id="ctx-background")
-            yield Label("Glossary / domain terms (comma-separated, e.g. SERPRO, LGPD):")
-            yield Input(value=", ".join(self._meeting_context.glossary), placeholder="SERPRO, LGPD, Kubernetes", id="ctx-glossary")
+            yield Label("Glossary / domain terms (comma-separated, e.g. Kubernetes, SLA, LGPD):")
+            yield Input(value=", ".join(self._meeting_context.glossary), placeholder="Kubernetes, PostgreSQL, LGPD", id="ctx-glossary")
             with Horizontal(classes="modal-buttons"):
                 yield Button("Cancel", id="cancel-btn")
                 yield Button("Save Context", variant="primary", id="save-btn")
@@ -478,6 +538,75 @@ class SearchSrtModal(ModalScreen[None]):
         self.dismiss(None)
 
 
+def _format_file_size(size_bytes: int) -> str:
+    if size_bytes >= 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
+    return f"{size_bytes / 1024:.1f} KB"
+
+
+class ConsolidateModal(ModalScreen[bool]):
+    """Confirmation modal listing temporary/backup files to remove while keeping core deliverables."""
+
+    DEFAULT_CSS = """
+    ConsolidateModal {
+        align: center middle;
+    }
+    #consolidate-dialog {
+        width: 76;
+        height: auto;
+        max-height: 85%;
+        border: round $warning;
+        background: $surface;
+        padding: 1 2;
+    }
+    #consolidate-list {
+        margin-top: 1;
+        padding: 0 1;
+        border: solid $panel;
+        height: auto;
+        max-height: 8;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, targets: list[Path]) -> None:
+        super().__init__()
+        self._targets = targets
+
+    def compose(self) -> ComposeResult:
+        total_bytes = sum(p.stat().st_size for p in self._targets if p.exists())
+        file_lines = "\n".join(
+            f"• {p.name} ({_format_file_size(p.stat().st_size)})" for p in self._targets if p.exists()
+        )
+        with Vertical(id="consolidate-dialog"):
+            yield Label("[bold yellow]Consolidate Output Files[/bold yellow]")
+            yield Label(
+                "Remove temporary/backup files below? "
+                "[green]Kept: .md summary, _metadata.json, and .srt transcript.[/green]"
+            )
+            yield Static(f"{file_lines}\n\nTotal to free: {_format_file_size(total_bytes)}", id="consolidate-list")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Cancel", id="cancel-btn")
+                yield Button("Consolidate", variant="warning", id="confirm-consolidate-btn")
+
+    @on(Button.Pressed, "#confirm-consolidate-btn")
+    def _on_confirm(self) -> None:
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#cancel-btn")
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+
 class ClerkRefineApp(App[None]):
     """Full-screen alternate-screen Textual TUI for refining generated Atas."""
 
@@ -530,6 +659,7 @@ class ClerkRefineApp(App[None]):
         Binding("G", "vim_bottom", "Bottom", show=False),
         Binding("f", "fix_term", "Fix Term"),
         Binding("c", "edit_context", "Context"),
+        Binding("C", "consolidate_files", "Consolidate"),
         Binding("r", "refine_section", "Refine"),
         Binding("R", "regenerate_ata", "Re-generate"),
         Binding("/", "search_srt", "Search", show=False),
@@ -621,31 +751,36 @@ class ClerkRefineApp(App[None]):
         srt_text = self.srt_path.read_text(encoding="utf-8") if (self.srt_path and self.srt_path.exists()) else None
         self.push_screen(FixTermModal(self.current_ata, srt_text), self._handle_fix_term_result)
 
-    def _handle_fix_term_result(self, result: tuple[str, str] | None) -> None:
+    def _handle_fix_term_result(self, result: TermReplacementRequest | None) -> None:
         if result is None:
             return
-        wrong, right = result
         prev_srt = self.srt_path.read_text(encoding="utf-8") if (self.srt_path and self.srt_path.exists()) else None
         outcome = apply_term_replacement(
-            wrong,
-            right,
+            result.wrong,
+            result.right,
             summary_path=self.summary_path,
             srt_path=self.srt_path,
             context=self.context,
             context_path=self.context_path,
+            case_sensitive=result.case_sensitive,
+            whole_word=result.whole_word,
+            use_regex=result.use_regex,
         )
         if outcome.total_matches > 0:
             self.undo_stack.append(
                 UndoSnapshot(
                     ata_text=self.current_ata,
                     srt_text=prev_srt if outcome.srt_matches > 0 else None,
-                    description=f"Replace {wrong} -> {right}",
+                    description=f"Replace {result.wrong} -> {result.right}",
                 )
             )
             self.current_ata = outcome.updated_ata.strip()
-            msg = f"Replaced '{wrong}' -> '{right}' (Ata: {outcome.ata_matches}, SRT: {outcome.srt_matches})."
+            msg = (
+                f"Replaced '{result.wrong}' -> '{result.right}' "
+                f"(Ata: {outcome.ata_matches}, SRT: {outcome.srt_matches})."
+            )
         else:
-            msg = f"No occurrences of '{wrong}' found. Saved '{right}' to glossary/context."
+            msg = f"No occurrences of '{result.wrong}' found."
         self._refresh_ui(msg)
 
     def action_edit_context(self) -> None:
@@ -768,6 +903,26 @@ class ClerkRefineApp(App[None]):
         if snap.srt_text is not None and self.srt_path is not None:
             self.srt_path.write_text(snap.srt_text, encoding="utf-8")
         self._refresh_ui(f"Undid: {snap.description}")
+
+    def action_consolidate_files(self) -> None:
+        if self._busy:
+            return
+        targets = find_consolidatable_files(self.summary_path, srt_path=self.srt_path)
+        if not targets:
+            self._set_status("Already consolidated — no temporary or backup files found.")
+            return
+
+        def _on_confirm(confirmed: bool | None) -> None:
+            if not confirmed:
+                self._set_status("Consolidation cancelled.")
+                return
+            freed = sum(p.stat().st_size for p in targets if p.exists())
+            removed = consolidate_outputs(self.summary_path, srt_path=self.srt_path)
+            self._refresh_ui(
+                f"Consolidated: removed {len(removed)} temp/backup file(s) ({_format_file_size(freed)} freed)."
+            )
+
+        self.push_screen(ConsolidateModal(targets), _on_confirm)
 
     def action_vim_down(self) -> None:
         _scroll_container_vim(self.query_one("#ata-scroll", VerticalScroll), "down")

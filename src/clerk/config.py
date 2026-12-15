@@ -88,6 +88,7 @@ class ResolvedConfig:
     srt_path: Path | None = None
     meeting_context: MeetingContext | None = None
     skip_healthcheck: bool = False
+    consolidate: bool = False
 
 
 def is_gpu_available() -> bool:
@@ -221,6 +222,7 @@ def resolve_cli_config(
     context_file: Path | None = None,
     glossary: str | None = None,
     skip_healthcheck: bool = False,
+    consolidate: bool = False,
 ) -> ResolvedConfig:
     """Validates CLI flags and resolves preset defaults into an immutable ResolvedConfig."""
     if not target or not target.strip():
@@ -337,4 +339,5 @@ def resolve_cli_config(
         srt_path=validated_srt,
         meeting_context=resolved_meeting_context,
         skip_healthcheck=skip_healthcheck,
+        consolidate=consolidate,
     )

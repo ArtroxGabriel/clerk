@@ -23,7 +23,7 @@ from .config import (
     is_gpu_available,
     resolve_cli_config,
 )
-from .context import MeetingContext, parse_csv_items, parse_glossary_input
+from .context import MeetingContext, consolidate_outputs, parse_csv_items, parse_glossary_input
 from .healthcheck import run_healthcheck
 from .interactive import resolve_companion_srt, run_interactive_session
 from .pipeline import run_pipeline
@@ -171,7 +171,7 @@ def _prompt_preflight_context() -> MeetingContext | None:
         background_raw = questionary.text("Meeting background / objective:").ask()
         if background_raw is None:
             return None
-        glossary_raw = questionary.text("Glossary / acronyms (comma-separated, e.g. SERPRO, LGPD):").ask()
+        glossary_raw = questionary.text("Glossary / acronyms (comma-separated, e.g. Kubernetes, SLA, LGPD):").ask()
         if glossary_raw is None:
             return None
     except (EOFError, KeyboardInterrupt):
@@ -342,6 +342,11 @@ def main(
         "--skip-healthcheck",
         help="Skip Step 0 preflight dependency and service checks before starting the pipeline.",
     ),
+    consolidate: bool = typer.Option(
+        False,
+        "--consolidate",
+        help="Remove temporary/backup files (_normalized.wav, .srt.orig, _context.json) after finishing, keeping only .md, _metadata.json, and .srt.",
+    ),
     verbose: bool = typer.Option(False, "--verbose"),
 ) -> None:
     configure_logging(verbose)
@@ -376,6 +381,7 @@ def main(
         context_file=context_file,
         glossary=glossary,
         skip_healthcheck=skip_healthcheck,
+        consolidate=consolidate,
     )
 
     render_startup_banner(
@@ -418,6 +424,12 @@ def main(
             if cfg.meeting_context is not None:
                 interactive_kwargs["initial_context"] = cfg.meeting_context
             run_interactive_session(**interactive_kwargs)
+            if cfg.consolidate:
+                removed = consolidate_outputs(md_path, srt_path=companion_srt)
+                if removed:
+                    get_console().print(
+                        f"[green]✓ Consolidated outputs (removed {len(removed)} temporary/backup file(s))[/green]"
+                    )
             return
 
         effective_context = cfg.meeting_context
@@ -465,6 +477,14 @@ def main(
                     markdown_content=summary_path.read_text(encoding="utf-8"),
                     title=summary_path.name,
                 )
+        if cfg.consolidate:
+            anchor = summary_path or transcript_path
+            if anchor and anchor.exists():
+                removed = consolidate_outputs(anchor, srt_path=transcript_path)
+                if removed:
+                    get_console().print(
+                        f"[green]✓ Consolidated outputs (removed {len(removed)} temporary/backup file(s))[/green]"
+                    )
     except KeyboardInterrupt as err:
         typer.echo("\nProcess interrupted by user. Exiting...", err=True)
         raise typer.Exit(code=EXIT_INTERRUPTED) from err
