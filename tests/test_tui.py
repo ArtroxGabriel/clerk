@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from textual.widgets import Input, TextArea
+
+from clerk.backends.base import ChatResponse
+from clerk.context import MeetingContext, load_meeting_context
+from clerk.tui import ClerkRefineApp
+
+SAMPLE_ATA = """## Contexto
+* Integração com o CERPRO em andamento.
+
+## Pauta e discussões
+* Alinhamento de prazos.
+
+## Decisões
+* Nenhuma registrada.
+
+## Encaminhamentos
+* Nenhuma registrada.
+
+## Pendências
+* Nenhuma registrada."""
+
+SAMPLE_SRT = """1
+00:00:01,000 --> 00:00:05,000
+Vamos validar o ambiente do CERPRO na sexta-feira.
+"""
+
+
+class FakeBackend:
+    def __init__(self, responses: list[str]) -> None:
+        self._responses = list(responses)
+        self.prompts: list[str] = []
+
+    def generate(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return self._responses.pop(0) if self._responses else ""
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
+        return ChatResponse(content="")
+
+    def cleanup(self) -> None:
+        pass
+
+
+def test_tui_fix_term_and_undo(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    srt = tmp_path / "sync_transcript.srt"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    srt.write_text(SAMPLE_SRT, encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.press("f")
+            await pilot.pause()
+            app.screen.query_one("#wrong-term", Input).value = "CERPRO"
+            app.screen.query_one("#right-term", Input).value = "SERPRO"
+            await pilot.pause()
+            await pilot.click("#apply-btn")
+            await pilot.pause()
+
+            assert "SERPRO" in ata.read_text(encoding="utf-8")
+            assert "SERPRO" in srt.read_text(encoding="utf-8")
+            assert (tmp_path / "sync_transcript.srt.orig").exists()
+            assert len(app.undo_stack) == 1
+
+            # Undo should restore both Ata and SRT
+            await pilot.press("u")
+            await pilot.pause()
+            assert "CERPRO" in ata.read_text(encoding="utf-8")
+            assert "CERPRO" in srt.read_text(encoding="utf-8")
+            assert len(app.undo_stack) == 0
+
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+
+def test_tui_edit_context_persists_sidecar(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=None,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.press("c")
+            await pilot.pause()
+            app.screen.query_one("#ctx-participants", Input).value = "João, Maria"
+            app.screen.query_one("#ctx-background", TextArea).text = "Reunião de infraestrutura."
+            app.screen.query_one("#ctx-glossary", Input).value = "SERPRO, LGPD"
+            await pilot.click("#save-btn")
+            await pilot.pause()
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+    saved = load_meeting_context(ctx_path)
+    assert saved.participants == ["João", "Maria"]
+    assert saved.background == "Reunião de infraestrutura."
+    assert saved.glossary == ["SERPRO", "LGPD"]
+
+
+def test_tui_refine_section_and_accept_diff(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    srt = tmp_path / "sync_transcript.srt"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    srt.write_text(SAMPLE_SRT, encoding="utf-8")
+
+    backend = FakeBackend(["* Integração com o SERPRO validada para sexta-feira."])
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(glossary=["SERPRO"]),
+        context_path=ctx_path,
+        backend=backend,
+    )
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.press("r")
+            await pilot.pause()
+            app.screen.query_one("#refine-instruction", TextArea).text = "Adicionar validação na sexta-feira"
+            await pilot.click("#refine-btn")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+
+            # DiffConfirmModal is now open
+            await pilot.click("#accept-btn")
+            await pilot.pause()
+
+            assert "Integração com o SERPRO validada para sexta-feira." in ata.read_text(encoding="utf-8")
+            assert "## Pauta e discussões" in ata.read_text(encoding="utf-8")
+
+            # Open Search SRT and Diff modals cleanly
+            await pilot.press("s")
+            await pilot.pause()
+            search_input = app.screen.query_one("#search-input", Input)
+            search_input.value = "CERPRO"
+            await search_input.action_submit()
+            await pilot.pause()
+            await pilot.click("#close-btn")
+            await pilot.pause()
+
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.click("#discard-btn")
+            await pilot.pause()
+
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+
+def test_tui_regenerate_ata_and_accept_diff(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    srt = tmp_path / "sync_transcript.srt"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    srt.write_text(SAMPLE_SRT, encoding="utf-8")
+
+    regenerated = SAMPLE_ATA.replace("CERPRO", "SERPRO")
+    backend = FakeBackend([regenerated])
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(glossary=["SERPRO"], background="Alinhamento de infra"),
+        context_path=ctx_path,
+        backend=backend,
+    )
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.press("g")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+
+            await pilot.click("#accept-btn")
+            await pilot.pause()
+            assert "SERPRO" in ata.read_text(encoding="utf-8")
+            assert len(app.undo_stack) == 1
+            await pilot.press("q")
+
+    asyncio.run(_run())

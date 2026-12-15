@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import shutil
+import sys
 import time
 from pathlib import Path
 
+import questionary
 import typer
 from rich.logging import RichHandler
 
@@ -21,6 +23,7 @@ from .config import (
     is_gpu_available,
     resolve_cli_config,
 )
+from .context import MeetingContext, parse_csv_items, parse_glossary_input
 from .interactive import resolve_companion_srt, run_interactive_session
 from .pipeline import run_pipeline
 from .ui import (
@@ -152,10 +155,38 @@ def _prompt_pipeline_recovery(
     )
 
 
+def _prompt_preflight_context() -> MeetingContext | None:
+    """Optional pre-summary prompt in interactive mode for participants, background, and glossary."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    console = get_console()
+    console.print("[bold cyan]Optional pre-summary context[/bold cyan] [dim](press Enter to skip any field)[/dim]")
+    try:
+        participants_raw = questionary.text("Participants (comma-separated):").ask()
+        if participants_raw is None:
+            return None
+        background_raw = questionary.text("Meeting background / objective:").ask()
+        if background_raw is None:
+            return None
+        glossary_raw = questionary.text("Glossary / acronyms (comma-separated, e.g. SERPRO, LGPD):").ask()
+        if glossary_raw is None:
+            return None
+    except (EOFError, KeyboardInterrupt):
+        return None
+
+    ctx = MeetingContext(
+        participants=parse_csv_items(participants_raw),
+        background=(background_raw or "").strip(),
+        glossary=parse_glossary_input(glossary_raw),
+    )
+    return None if ctx.is_empty() else ctx
+
+
 def _run_pipeline_with_recovery(
     input_path: Path,
     cfg: ResolvedConfig,
     effective_summarize_only: bool,
+    meeting_context: MeetingContext | None = None,
 ) -> tuple[Path | None, Path | None, dict]:
     """Execute pipeline with interactive recovery retry loop."""
     effective_llm = cfg.llm_model
@@ -166,23 +197,26 @@ def _run_pipeline_with_recovery(
 
     while True:
         try:
-            return run_pipeline(
-                input_path=input_path,
-                output_dir=cfg.output_dir,
-                whisper_model=effective_whisper,
-                whisper_device=effective_device,
-                whisper_compute_type=effective_compute,
-                llm_model=effective_llm,
-                language=cfg.language,
-                whisper_batch_size=cfg.whisper_batch_size,
-                is_video=cfg.is_video,
-                verbose=cfg.verbose,
-                transcribe_only=cfg.transcribe_only,
-                summarize_only=effective_summarize_only,
-                custom_prompt=cfg.custom_prompt,
-                custom_consolidation_prompt=cfg.custom_consolidation_prompt,
-                resume=effective_resume,
-            )
+            pipeline_kwargs: dict = {
+                "input_path": input_path,
+                "output_dir": cfg.output_dir,
+                "whisper_model": effective_whisper,
+                "whisper_device": effective_device,
+                "whisper_compute_type": effective_compute,
+                "llm_model": effective_llm,
+                "language": cfg.language,
+                "whisper_batch_size": cfg.whisper_batch_size,
+                "is_video": cfg.is_video,
+                "verbose": cfg.verbose,
+                "transcribe_only": cfg.transcribe_only,
+                "summarize_only": effective_summarize_only,
+                "custom_prompt": cfg.custom_prompt,
+                "custom_consolidation_prompt": cfg.custom_consolidation_prompt,
+                "resume": effective_resume,
+            }
+            if meeting_context is not None:
+                pipeline_kwargs["meeting_context"] = meeting_context
+            return run_pipeline(**pipeline_kwargs)
         except (KeyboardInterrupt, typer.Exit):
             raise
         except Exception as e:
@@ -285,6 +319,21 @@ def main(
         "--srt",
         help="[Experimental: requires --experimental] Path to companion .srt file for interactive grounding.",
     ),
+    context: str | None = typer.Option(
+        None,
+        "--context",
+        help="Inline meeting background/context injected into summarization prompts.",
+    ),
+    context_file: Path | None = typer.Option(
+        None,
+        "--context-file",
+        help="Path to reusable meeting context file (.json, .md, or .txt).",
+    ),
+    glossary: str | None = typer.Option(
+        None,
+        "--glossary",
+        help="Comma-separated domain terms/acronyms (or path to a .txt file) used for Whisper hotwords and LLM prompts.",
+    ),
     verbose: bool = typer.Option(False, "--verbose"),
 ) -> None:
     configure_logging(verbose)
@@ -315,6 +364,9 @@ def main(
         experimental=experimental,
         interactive=interactive,
         srt=srt,
+        context=context,
+        context_file=context_file,
+        glossary=glossary,
     )
 
     render_startup_banner(
@@ -334,25 +386,29 @@ def main(
         if cfg.interactive_only:
             md_path = Path(cfg.target)
             companion_srt = resolve_companion_srt(md_path, explicit_srt=cfg.srt_path)
-            render_markdown_preview(
-                markdown_content=md_path.read_text(encoding="utf-8"),
-                title=md_path.name,
-            )
-            run_interactive_session(
-                summary_path=md_path,
-                srt_path=companion_srt,
-                llm_model=cfg.llm_model,
-                language=cfg.language,
-                is_video=cfg.is_video,
-                is_gpu=is_gpu_mode,
-            )
+            interactive_kwargs: dict = {
+                "summary_path": md_path,
+                "srt_path": companion_srt,
+                "llm_model": cfg.llm_model,
+                "language": cfg.language,
+                "is_video": cfg.is_video,
+                "is_gpu": is_gpu_mode,
+            }
+            if cfg.meeting_context is not None:
+                interactive_kwargs["initial_context"] = cfg.meeting_context
+            run_interactive_session(**interactive_kwargs)
             return
+
+        effective_context = cfg.meeting_context
+        if cfg.interactive and effective_context is None:
+            effective_context = _prompt_preflight_context()
 
         input_path, temp_file, effective_summarize_only = _prepare_input_target(cfg)
         transcript_path, summary_path, metadata = _run_pipeline_with_recovery(
             input_path=input_path,
             cfg=cfg,
             effective_summarize_only=effective_summarize_only,
+            meeting_context=effective_context,
         )
         print_pipeline_status(
             transcript_path=transcript_path,
@@ -362,10 +418,6 @@ def main(
             verbose=cfg.verbose,
         )
         if summary_path and summary_path.exists():
-            render_markdown_preview(
-                markdown_content=summary_path.read_text(encoding="utf-8"),
-                title=summary_path.name,
-            )
             if cfg.interactive:
                 effective_srt = (
                     cfg.srt_path
@@ -376,13 +428,21 @@ def main(
                         else resolve_companion_srt(summary_path)
                     )
                 )
-                run_interactive_session(
-                    summary_path=summary_path,
-                    srt_path=effective_srt,
-                    llm_model=cfg.llm_model,
-                    language=cfg.language,
-                    is_video=cfg.is_video,
-                    is_gpu=is_gpu_mode,
+                interactive_kwargs = {
+                    "summary_path": summary_path,
+                    "srt_path": effective_srt,
+                    "llm_model": cfg.llm_model,
+                    "language": cfg.language,
+                    "is_video": cfg.is_video,
+                    "is_gpu": is_gpu_mode,
+                }
+                if effective_context is not None:
+                    interactive_kwargs["initial_context"] = effective_context
+                run_interactive_session(**interactive_kwargs)
+            else:
+                render_markdown_preview(
+                    markdown_content=summary_path.read_text(encoding="utf-8"),
+                    title=summary_path.name,
                 )
     except KeyboardInterrupt as err:
         typer.echo("\nProcess interrupted by user. Exiting...", err=True)

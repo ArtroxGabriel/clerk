@@ -8,6 +8,8 @@ from typing import NoReturn
 
 import typer
 
+from .context import MeetingContext, load_context_file, parse_glossary_input
+
 logger = logging.getLogger(__name__)
 
 PRESETS: dict[str, dict[str, str | int]] = {
@@ -84,6 +86,7 @@ class ResolvedConfig:
     interactive: bool = False
     interactive_only: bool = False
     srt_path: Path | None = None
+    meeting_context: MeetingContext | None = None
 
 
 def is_gpu_available() -> bool:
@@ -163,6 +166,28 @@ def _validate_srt_option(srt: Path | None) -> Path | None:
     return srt
 
 
+def _resolve_meeting_context_options(
+    context: str | None,
+    context_file: Path | None,
+    glossary: str | None,
+) -> MeetingContext | None:
+    resolved = MeetingContext()
+    if context_file is not None:
+        if not context_file.exists():
+            _abort(f"Error: Context file does not exist: {context_file}")
+        if not context_file.is_file():
+            _abort(f"Error: Context path is not a file: {context_file}")
+        try:
+            resolved = resolved.merge(load_context_file(context_file))
+        except Exception as exc:
+            _abort(f"Error: Failed to read context file '{context_file}': {exc}")
+    if context and context.strip():
+        resolved = resolved.merge(MeetingContext(background=context.strip()))
+    if glossary and glossary.strip():
+        resolved = resolved.merge(MeetingContext(glossary=parse_glossary_input(glossary)))
+    return None if resolved.is_empty() else resolved
+
+
 def resolve_cli_config(
     *,
     target: str | None,
@@ -191,6 +216,9 @@ def resolve_cli_config(
     experimental: bool = False,
     interactive: bool = False,
     srt: Path | None = None,
+    context: str | None = None,
+    context_file: Path | None = None,
+    glossary: str | None = None,
 ) -> ResolvedConfig:
     """Validates CLI flags and resolves preset defaults into an immutable ResolvedConfig."""
     if not target or not target.strip():
@@ -209,6 +237,7 @@ def resolve_cli_config(
         _abort("Error: Cannot specify both --transcribe-only and --interactive options simultaneously.")
 
     validated_srt = _validate_srt_option(srt)
+    resolved_meeting_context = _resolve_meeting_context_options(context, context_file, glossary)
 
     effective_custom_prompt = resolve_prompt_option(prompt, prompt_file, "prompt")
     effective_custom_consolidation_prompt = resolve_prompt_option(
@@ -304,4 +333,5 @@ def resolve_cli_config(
         interactive=eff_interactive,
         interactive_only=eff_interactive_only,
         srt_path=validated_srt,
+        meeting_context=resolved_meeting_context,
     )

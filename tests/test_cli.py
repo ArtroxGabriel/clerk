@@ -664,3 +664,39 @@ def test_cli_nonexistent_srt_flag_fails(tmp_path: Path) -> None:
     result = runner.invoke(app, [str(summary_file), "--experimental", "--srt", str(tmp_path / "missing.srt")])
     assert result.exit_code == 1
     assert "SRT file does not exist" in result.output
+
+
+
+def test_cli_context_and_glossary_flags_forwarded_to_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    ctx_file = tmp_path / "team_context.md"
+    ctx_file.write_text("## Participantes\nJoão, Maria\n## Contexto\nProjeto SERPRO.\n", encoding="utf-8")
+    summary_file = tmp_path / "call_ata.md"
+    summary_file.write_text("## Contexto\n* Projeto SERPRO.\n", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {})) as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(
+            app,
+            [
+                str(audio_file),
+                "--context-file",
+                str(ctx_file),
+                "--context",
+                "Prazo em dezembro.",
+                "--glossary",
+                "SERPRO, LGPD",
+            ],
+        )
+
+    assert result.exit_code == 0
+    called_ctx = mock_run.call_args.kwargs.get("meeting_context")
+    assert called_ctx is not None
+    assert called_ctx.participants == ["João", "Maria"]
+    assert "Projeto SERPRO." in called_ctx.background
+    assert "Prazo em dezembro." in called_ctx.background
+    assert "SERPRO" in called_ctx.glossary
+    assert "LGPD" in called_ctx.glossary

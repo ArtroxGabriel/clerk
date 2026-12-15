@@ -1,0 +1,668 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar
+
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding, BindingType
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, Label, Markdown, Select, Static, TextArea
+
+from .backends import DEFAULT_LLM_MODEL, LLMBackend, get_backend
+from .context import (
+    MeetingContext,
+    apply_term_replacement,
+    parse_csv_items,
+    parse_glossary_input,
+    preview_term_replacement,
+    save_meeting_context,
+)
+from .interactive import (
+    build_unified_diff,
+    is_small_cpu_model,
+    refine_single_section,
+    regenerate_ata_with_context,
+)
+from .srt_search import search_srt_file
+from .summarize import get_summary_config
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class UndoSnapshot:
+    """Captures Ata and optional SRT state prior to a mutation so Undo restores both."""
+
+    ata_text: str
+    srt_text: str | None
+    description: str
+
+
+def _render_colored_diff(diff_text: str) -> Text:
+    if not diff_text.strip():
+        return Text("No differences.", style="dim")
+    rendered = Text()
+    for line in diff_text.splitlines():
+        if line.startswith(("+++", "---")):
+            rendered.append(line + "\n", style="bold cyan")
+        elif line.startswith("@@"):
+            rendered.append(line + "\n", style="magenta")
+        elif line.startswith("+"):
+            rendered.append(line + "\n", style="green")
+        elif line.startswith("-"):
+            rendered.append(line + "\n", style="red")
+        else:
+            rendered.append(line + "\n")
+    return rendered
+
+
+class FixTermModal(ModalScreen[tuple[str, str] | None]):
+    """Modal dialog for deterministic find/replace across Ata and SRT with live match preview."""
+
+    DEFAULT_CSS = """
+    FixTermModal {
+        align: center middle;
+    }
+    #fix-dialog {
+        width: 76;
+        height: auto;
+        max-height: 90%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #fix-preview {
+        margin-top: 1;
+        padding: 0 1;
+        border: solid $panel;
+        height: auto;
+        max-height: 6;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, ata_text: str, srt_text: str | None) -> None:
+        super().__init__()
+        self._ata_text = ata_text
+        self._srt_text = srt_text
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="fix-dialog"):
+            yield Label("[bold cyan]Fix Misheard Term (Deterministic Find & Replace)[/bold cyan]")
+            yield Label("Wrong term (e.g. CERPRO):")
+            yield Input(placeholder="CERPRO", id="wrong-term")
+            yield Label("Correct term (e.g. SERPRO):")
+            yield Input(placeholder="SERPRO", id="right-term")
+            yield Static("Type a wrong and correct term to preview exact matches.", id="fix-preview")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Cancel", id="cancel-btn")
+                yield Button("Apply Replacement", variant="primary", id="apply-btn")
+
+    def _update_preview(self) -> None:
+        wrong = self.query_one("#wrong-term", Input).value.strip()
+        right = self.query_one("#right-term", Input).value.strip()
+        preview_widget = self.query_one("#fix-preview", Static)
+        if not wrong or not right:
+            preview_widget.update("Type both wrong and correct terms to preview matches.")
+            return
+        preview = preview_term_replacement(wrong, right, self._ata_text, self._srt_text)
+        lines = [f"Matches -> Ata: {preview.ata_matches} | SRT: {preview.srt_matches} (Total: {preview.total_matches})"]
+        lines.extend(preview.sample_lines)
+        preview_widget.update("\n".join(lines))
+
+    @on(Input.Changed)
+    def _on_input_changed(self, _event: Input.Changed) -> None:
+        self._update_preview()
+
+    @on(Button.Pressed, "#apply-btn")
+    def _on_apply(self) -> None:
+        wrong = self.query_one("#wrong-term", Input).value.strip()
+        right = self.query_one("#right-term", Input).value.strip()
+        if not wrong or not right or wrong == right:
+            self.query_one("#fix-preview", Static).update("[yellow]Enter two different non-empty terms.[/yellow]")
+            return
+        self.dismiss((wrong, right))
+
+    @on(Button.Pressed, "#cancel-btn")
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ContextModal(ModalScreen[MeetingContext | None]):
+    """Modal dialog for editing meeting participants, background, and glossary."""
+
+    DEFAULT_CSS = """
+    ContextModal {
+        align: center middle;
+    }
+    #context-dialog {
+        width: 78;
+        height: auto;
+        max-height: 92%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #ctx-background {
+        height: 5;
+        margin-bottom: 1;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, context: MeetingContext) -> None:
+        super().__init__()
+        self._meeting_context = context
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="context-dialog"):
+            yield Label("[bold cyan]Edit Meeting Context & Glossary[/bold cyan]")
+            yield Label("Participants (comma-separated):")
+            yield Input(value=", ".join(self._meeting_context.participants), placeholder="João Silva, Maria Souza", id="ctx-participants")
+            yield Label("Meeting background / objective (facts known to attendees):")
+            yield TextArea(self._meeting_context.background, id="ctx-background")
+            yield Label("Glossary / domain terms (comma-separated, e.g. SERPRO, LGPD):")
+            yield Input(value=", ".join(self._meeting_context.glossary), placeholder="SERPRO, LGPD, Kubernetes", id="ctx-glossary")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Cancel", id="cancel-btn")
+                yield Button("Save Context", variant="primary", id="save-btn")
+
+    @on(Button.Pressed, "#save-btn")
+    def _on_save(self) -> None:
+        participants = parse_csv_items(self.query_one("#ctx-participants", Input).value)
+        background = self.query_one("#ctx-background", TextArea).text.strip()
+        glossary = parse_glossary_input(self.query_one("#ctx-glossary", Input).value)
+        updated = MeetingContext(
+            participants=participants,
+            background=background,
+            glossary=glossary,
+            replacements=dict(self._meeting_context.replacements),
+        )
+        self.dismiss(updated)
+
+    @on(Button.Pressed, "#cancel-btn")
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class RefineSectionModal(ModalScreen[tuple[str, str] | None]):
+    """Modal dialog for selecting a single Ata section and providing a refinement instruction."""
+
+    DEFAULT_CSS = """
+    RefineSectionModal {
+        align: center middle;
+    }
+    #refine-dialog {
+        width: 78;
+        height: auto;
+        max-height: 90%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #refine-instruction {
+        height: 5;
+        margin-top: 1;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, sections: list[str]) -> None:
+        super().__init__()
+        self._sections = sections
+
+    def compose(self) -> ComposeResult:
+        options = [(sec, sec) for sec in self._sections]
+        with Vertical(id="refine-dialog"):
+            yield Label("[bold cyan]Refine a Single Section[/bold cyan]")
+            yield Label("Choose section to update (other sections remain untouched):")
+            yield Select(options, value=self._sections[0], allow_blank=False, id="section-select")
+            yield Label("What is missing or needs to be updated in this section?")
+            yield TextArea("", id="refine-instruction")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Cancel", id="cancel-btn")
+                yield Button("Generate Proposal", variant="primary", id="refine-btn")
+
+    @on(Button.Pressed, "#refine-btn")
+    def _on_refine(self) -> None:
+        section_val = self.query_one("#section-select", Select).value
+        instruction = self.query_one("#refine-instruction", TextArea).text.strip()
+        if not isinstance(section_val, str) or not instruction:
+            return
+        self.dismiss((section_val, instruction))
+
+    @on(Button.Pressed, "#cancel-btn")
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class DiffConfirmModal(ModalScreen[bool]):
+    """Modal dialog showing a colored unified diff with Accept/Discard or Close buttons."""
+
+    DEFAULT_CSS = """
+    DiffConfirmModal {
+        align: center middle;
+    }
+    #diff-dialog {
+        width: 90%;
+        height: 85%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #diff-scroll {
+        height: 1fr;
+        border: solid $panel;
+        padding: 1;
+        margin-top: 1;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "discard", "Close")]
+
+    def __init__(self, title: str, diff_text: str, confirm_mode: bool = True) -> None:
+        super().__init__()
+        self._title = title
+        self._diff_text = diff_text
+        self._confirm_mode = confirm_mode
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="diff-dialog"):
+            yield Label(f"[bold cyan]{self._title}[/bold cyan]")
+            with VerticalScroll(id="diff-scroll"):
+                yield Static(_render_colored_diff(self._diff_text), id="diff-body")
+            with Horizontal(classes="modal-buttons"):
+                if self._confirm_mode:
+                    yield Button("Discard", id="discard-btn")
+                    yield Button("Accept & Save", variant="success", id="accept-btn")
+                else:
+                    yield Button("Close", variant="primary", id="discard-btn")
+
+    @on(Button.Pressed, "#accept-btn")
+    def _on_accept(self) -> None:
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#discard-btn")
+    def action_discard(self) -> None:
+        self.dismiss(False)
+
+
+class SearchSrtModal(ModalScreen[None]):
+    """Modal dialog for fast rg/grep timestamped SRT transcript search."""
+
+    DEFAULT_CSS = """
+    SearchSrtModal {
+        align: center middle;
+    }
+    #search-dialog {
+        width: 88%;
+        height: 80%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #search-results-scroll {
+        height: 1fr;
+        border: solid $panel;
+        padding: 1;
+        margin-top: 1;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "close", "Close")]
+
+    def __init__(self, srt_path: Path | None) -> None:
+        super().__init__()
+        self._srt_path = srt_path
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="search-dialog"):
+            yield Label("[bold cyan]Search SRT Transcript[/bold cyan]")
+            yield Input(placeholder="Enter keywords and press Enter...", id="search-input")
+            with VerticalScroll(id="search-results-scroll"):
+                initial = (
+                    "Type keywords and press Enter to search timestamped SRT quotes."
+                    if (self._srt_path and self._srt_path.exists())
+                    else "No companion .srt file available for search."
+                )
+                yield Static(initial, id="search-results")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Close", variant="primary", id="close-btn")
+
+    @on(Input.Submitted, "#search-input")
+    def _on_search(self, event: Input.Submitted) -> None:
+        results_widget = self.query_one("#search-results", Static)
+        query = event.value.strip()
+        if not self._srt_path or not self._srt_path.exists():
+            results_widget.update("No companion .srt file available for search.")
+            return
+        if not query:
+            results_widget.update("Enter keywords to search.")
+            return
+        matches = search_srt_file(self._srt_path, query)
+        if not matches:
+            results_widget.update(f"No SRT matches found for '{query}'.")
+            return
+        results_widget.update("\n\n".join(win.format_citation() for win in matches))
+
+    @on(Button.Pressed, "#close-btn")
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class ClerkRefineApp(App[None]):
+    """Full-screen alternate-screen Textual TUI for refining generated Atas."""
+
+    TITLE = "clerk — Interactive Ata Refinement"
+    CSS = """
+    Screen {
+        layout: vertical;
+    }
+    #main-body {
+        height: 1fr;
+    }
+    #ata-scroll {
+        width: 3fr;
+        border: round $primary;
+        padding: 1 2;
+    }
+    #sidebar {
+        width: 1fr;
+        min-width: 30;
+        border: round $secondary;
+        padding: 1 2;
+    }
+    #status-banner {
+        margin-top: 1;
+        padding: 1;
+        border: solid $accent;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("f", "fix_term", "Fix Term"),
+        Binding("c", "edit_context", "Context"),
+        Binding("r", "refine_section", "Refine Section"),
+        Binding("g", "regenerate_ata", "Re-generate"),
+        Binding("s", "search_srt", "Search SRT"),
+        Binding("d", "show_diff", "Diff"),
+        Binding("u", "undo", "Undo"),
+        Binding("q", "quit_app", "Quit"),
+    ]
+
+    def __init__(
+        self,
+        *,
+        summary_path: Path,
+        srt_path: Path | None,
+        context: MeetingContext,
+        context_path: Path,
+        llm_model: str = DEFAULT_LLM_MODEL,
+        language: str = "pt",
+        is_video: bool = False,
+        is_gpu: bool = False,
+        backend: LLMBackend | None = None,
+    ) -> None:
+        super().__init__()
+        self.summary_path = summary_path
+        self.srt_path = srt_path
+        self.context = context
+        self.context_path = context_path
+        self.llm_model = llm_model
+        self.language = language
+        self.is_video = is_video
+        self.is_gpu = is_gpu
+        self.backend = backend or get_backend("ollama", model_name=llm_model)
+        self.initial_ata = summary_path.read_text(encoding="utf-8").strip()
+        self.current_ata = self.initial_ata
+        self.undo_stack: list[UndoSnapshot] = []
+        self._busy = False
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=False)
+        with Horizontal(id="main-body"):
+            with VerticalScroll(id="ata-scroll"):
+                yield Markdown(self.current_ata, id="ata-markdown")
+            with Vertical(id="sidebar"):
+                yield Static(self._format_sidebar_text(), id="sidebar-info")
+                yield Static("Ready. Use keys below to refine the Ata.", id="status-banner")
+        yield Footer()
+
+    def _format_sidebar_text(self) -> str:
+        srt_label = self.srt_path.name if (self.srt_path and self.srt_path.exists()) else "None"
+        participants = ", ".join(self.context.participants) if self.context.participants else "—"
+        glossary = ", ".join(self.context.glossary) if self.context.glossary else "—"
+        bg_preview = self.context.background[:120] + ("…" if len(self.context.background) > 120 else "") if self.context.background else "—"
+        lines = [
+            f"[bold cyan]File:[/bold cyan] {self.summary_path.name}",
+            f"[bold cyan]SRT:[/bold cyan] {srt_label}",
+            f"[bold cyan]Model:[/bold cyan] {self.llm_model}",
+            "",
+            "[bold magenta]Meeting Context[/bold magenta]",
+            f"[b]Participants:[/b] {participants}",
+            f"[b]Background:[/b] {bg_preview}",
+            f"[b]Glossary:[/b] {glossary}",
+            f"[b]Term Fixes:[/b] {len(self.context.replacements)}",
+            f"[b]Undo Steps:[/b] {len(self.undo_stack)}",
+        ]
+        if is_small_cpu_model(self.llm_model, is_gpu=self.is_gpu):
+            lines.extend(
+                [
+                    "",
+                    "[yellow]Tip (CPU model):[/yellow] Deterministic [b]Fix Term[/b] & [b]Re-generate[/b] are most reliable.",
+                ]
+            )
+        return "\n".join(lines)
+
+    def _refresh_ui(self, status_message: str | None = None) -> None:
+        self.query_one("#ata-markdown", Markdown).update(self.current_ata)
+        self.query_one("#sidebar-info", Static).update(self._format_sidebar_text())
+        if status_message is not None:
+            self.query_one("#status-banner", Static).update(status_message)
+
+    def _set_status(self, message: str) -> None:
+        self.query_one("#status-banner", Static).update(message)
+
+    def action_fix_term(self) -> None:
+        if self._busy:
+            return
+        srt_text = self.srt_path.read_text(encoding="utf-8") if (self.srt_path and self.srt_path.exists()) else None
+        self.push_screen(FixTermModal(self.current_ata, srt_text), self._handle_fix_term_result)
+
+    def _handle_fix_term_result(self, result: tuple[str, str] | None) -> None:
+        if result is None:
+            return
+        wrong, right = result
+        prev_srt = self.srt_path.read_text(encoding="utf-8") if (self.srt_path and self.srt_path.exists()) else None
+        outcome = apply_term_replacement(
+            wrong,
+            right,
+            summary_path=self.summary_path,
+            srt_path=self.srt_path,
+            context=self.context,
+            context_path=self.context_path,
+        )
+        if outcome.total_matches > 0:
+            self.undo_stack.append(
+                UndoSnapshot(
+                    ata_text=self.current_ata,
+                    srt_text=prev_srt if outcome.srt_matches > 0 else None,
+                    description=f"Replace {wrong} -> {right}",
+                )
+            )
+            self.current_ata = outcome.updated_ata.strip()
+            msg = f"Replaced '{wrong}' -> '{right}' (Ata: {outcome.ata_matches}, SRT: {outcome.srt_matches})."
+        else:
+            msg = f"No occurrences of '{wrong}' found. Saved '{right}' to glossary/context."
+        self._refresh_ui(msg)
+
+    def action_edit_context(self) -> None:
+        if self._busy:
+            return
+        self.push_screen(ContextModal(self.context), self._handle_context_result)
+
+    def _handle_context_result(self, updated: MeetingContext | None) -> None:
+        if updated is None:
+            return
+        self.context = updated
+        save_meeting_context(self.context_path, self.context)
+        self._refresh_ui(f"Saved meeting context to {self.context_path.name}.")
+
+    def action_refine_section(self) -> None:
+        if self._busy:
+            return
+        sections = get_summary_config(self.is_video).sections
+        self.push_screen(RefineSectionModal(sections), self._handle_refine_modal_result)
+
+    def _handle_refine_modal_result(self, result: tuple[str, str] | None) -> None:
+        if result is None:
+            return
+        section_name, instruction = result
+        self._busy = True
+        self._set_status(f"Refining '{section_name}' with {self.llm_model}...")
+        self._run_section_refinement_worker(section_name, instruction)
+
+    @work(thread=True)
+    def _run_section_refinement_worker(self, section_name: str, instruction: str) -> None:
+        try:
+            res = refine_single_section(
+                section_name,
+                instruction,
+                self.current_ata,
+                srt_path=self.srt_path,
+                context=self.context,
+                backend=self.backend,
+                language=self.language,
+                is_video=self.is_video,
+                is_gpu=self.is_gpu,
+                llm_model=self.llm_model,
+            )
+            self.call_from_thread(self._finish_llm_proposal, f"Refine '{res.section_name}'", res.updated_ata, res.changed)
+        except Exception as exc:
+            logger.exception("Section refinement failed")
+            self.call_from_thread(self._finish_llm_error, f"Refinement failed: {exc}")
+
+    def action_regenerate_ata(self) -> None:
+        if self._busy:
+            return
+        if not self.srt_path or not self.srt_path.exists():
+            self._set_status("Cannot re-generate: no companion .srt transcript found.")
+            return
+        self._busy = True
+        self._set_status(f"Re-generating full Ata with {self.llm_model}...")
+        self._run_regenerate_worker()
+
+    @work(thread=True)
+    def _run_regenerate_worker(self) -> None:
+        assert self.srt_path is not None
+        try:
+            proposed = regenerate_ata_with_context(
+                self.srt_path,
+                self.context,
+                llm_model=self.llm_model,
+                language=self.language,
+                is_video=self.is_video,
+                is_gpu=self.is_gpu,
+                backend=self.backend,
+            )
+            changed = proposed.strip() != self.current_ata.strip()
+            self.call_from_thread(self._finish_llm_proposal, "Re-generate Full Ata", proposed, changed)
+        except Exception as exc:
+            logger.exception("Ata re-generation failed")
+            self.call_from_thread(self._finish_llm_error, f"Re-generation failed: {exc}")
+
+    def _finish_llm_error(self, message: str) -> None:
+        self._busy = False
+        self._set_status(message)
+
+    def _finish_llm_proposal(self, title: str, proposed_ata: str, changed: bool) -> None:
+        self._busy = False
+        if not changed:
+            self._set_status(f"{title}: no changes proposed by {self.llm_model}.")
+            return
+        diff_text = build_unified_diff(self.current_ata, proposed_ata, filename=self.summary_path.name)
+
+        def _on_confirm(accepted: bool | None) -> None:
+            if accepted:
+                self.undo_stack.append(UndoSnapshot(ata_text=self.current_ata, srt_text=None, description=title))
+                self.current_ata = proposed_ata.strip()
+                self.summary_path.write_text(self.current_ata + "\n", encoding="utf-8")
+                self._refresh_ui(f"Applied '{title}' and saved to {self.summary_path.name}.")
+            else:
+                self._set_status(f"Discarded '{title}'.")
+
+        self.push_screen(DiffConfirmModal(f"Proposed Changes — {title}", diff_text, confirm_mode=True), _on_confirm)
+
+    def action_search_srt(self) -> None:
+        if self._busy:
+            return
+        self.push_screen(SearchSrtModal(self.srt_path))
+
+    def action_show_diff(self) -> None:
+        if self._busy:
+            return
+        diff_text = build_unified_diff(self.initial_ata, self.current_ata, filename=self.summary_path.name)
+        self.push_screen(DiffConfirmModal("Session Changes Since Start", diff_text, confirm_mode=False))
+
+    def action_undo(self) -> None:
+        if self._busy:
+            return
+        if not self.undo_stack:
+            self._set_status("Nothing to undo.")
+            return
+        snap = self.undo_stack.pop()
+        self.current_ata = snap.ata_text
+        self.summary_path.write_text(self.current_ata + "\n", encoding="utf-8")
+        if snap.srt_text is not None and self.srt_path is not None:
+            self.srt_path.write_text(snap.srt_text, encoding="utf-8")
+        self._refresh_ui(f"Undid: {snap.description}")
+
+    def action_quit_app(self) -> None:
+        if self._busy:
+            return
+        self.exit()
