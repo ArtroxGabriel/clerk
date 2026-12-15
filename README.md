@@ -8,18 +8,20 @@ A high-performance, privacy-focused Python CLI application that processes audio 
 
 ```mermaid
 graph TD
-    A["Audio / Video Input or YouTube URL"] --> B["Audio Extraction & Normalization (FFmpeg / yt-dlp)"]
-    B -->|"16kHz Mono WAV"| C["Batched Transcription (faster-whisper)"]
-    C -->|"Generate transcript.srt"| D["Map-Reduce LLM Summarization (Ollama)"]
+    A["Audio / Video Input or YouTube URL"] --> H0["Step 0 · Preflight Healthcheck (ffmpeg / yt-dlp / CUDA / Ollama)"]
+    H0 --> B["Audio Extraction & Normalization (FFmpeg / yt-dlp)"]
+    B -->|"16kHz Mono WAV"| C["Batched Transcription (faster-whisper + hotwords)"]
+    C -->|"Generate transcript.srt"| D["Map-Reduce LLM Summarization (Ollama + Meeting Context)"]
     D -->|"Generate ata.md / resume.md"| E["Outputs & Status Report"]
-    E -.->|"--interactive (-i) or .md target"| F["Interactive Refinement & SRT Grounding (rg / Ollama /api/chat)"]
+    E -.->|"--experimental -i or .md target"| F["Full-Screen Textual TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
     C -.->|"Timestamped SRT Excerpts"| F
 ```
 
+0. **Step 0 · Preflight Healthcheck**: Verifies only the dependencies required by your chosen flags (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability & model status, and SRT search engine) before starting any heavy work (`--skip-healthcheck` to bypass).
 1. **Audio Extraction**: Converts input files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or YouTube URLs into normalized PCM 16-bit, 16kHz mono `.wav` audio via `ffmpeg` / `yt-dlp`.
-2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`) and outputs a timestamped `.srt` subtitle file.
-3. **Structured Summarization**: Feeds the transcript to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce.
-4. **Interactive Ata Refinement (`v3.0`)**: Optionally opens an interactive session (`-i` / `--interactive` or passing an existing `*_ata.md` directly) where you can supply participant names, assign action-item owners, add meeting context that speech-to-text lacks, and search the `.srt` via `rg`/`grep` with `[HH:MM:SS]` citations.
+2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`), forwarding optional `--glossary` / `--context-file` terms as `hotwords`, and outputs a timestamped `.srt` subtitle file.
+3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce.
+4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic term find/replace (`CERPRO -> SERPRO`), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and `rg`/`grep` SRT search.
 
 ---
 
@@ -75,8 +77,12 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--gpu` | `flag` | `False` | Shortcut for `--preset gpu` |
 | `--fast` | `flag` | `False` | Shortcut for `--preset fast` |
 | `--experimental` | `flag` | `False` | Enable experimental features (required for interactive Ata refinement mode) |
-| `--interactive`, `-i` | `flag` | `False` | *[Experimental: requires `--experimental`]* Launch interactive Ata/summary refinement session with SRT grounding (auto-enabled if target is `.md`) |
+| `--interactive`, `-i` | `flag` | `False` | *[Experimental: requires `--experimental`]* Launch full-screen Textual TUI for interactive Ata refinement (auto-enabled if target is `.md`) |
 | `--srt` | `path` | `None` | *[Experimental: requires `--experimental`]* Explicit path to companion `.srt` file for interactive grounding |
+| `--context` | `str` | `None` | Inline meeting background/context injected into summarization prompts |
+| `--context-file` | `path` | `None` | Path to reusable meeting context file (`.json`, `.md`, or `.txt`) |
+| `--glossary` | `str` | `None` | Comma-separated domain terms/acronyms (or path to a `.txt` file) passed to Whisper `hotwords` and LLM spelling dictionary |
+| `--skip-healthcheck` | `flag` | `False` | Skip Step 0 preflight dependency and service checks before starting the pipeline |
 | `--transcribe-only` | `flag` | `False` | Execute only audio extraction and speech transcription steps |
 | `--summarize-only` | `flag` | `False` | Execute only transcript summarization step (auto-detected if target is `.srt`) |
 | `--prompt` | `str` | `None` | Inline custom summary prompt template (supports `{transcript}` and `{language}`) |
@@ -100,25 +106,30 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 
 > **Note:** Interactive Ata refinement is currently an **experimental** feature and requires passing the `--experimental` flag.
 
-Because `faster-whisper` transcribes speech without speaker diarization or external project context, you can enter an interactive session to refine the generated `Ata`—adding participant names, attributing decisions/action items, or querying the `.srt` transcript for exact quotes and timestamps:
+Because `faster-whisper` transcribes speech without speaker diarization or external project context, you can supply context upfront (`--context`, `--context-file`, `--glossary`) and refine the generated `Ata` in a full-screen, no-scroll **Textual TUI**:
 
 ```bash
-# 1. Run full pipeline and enter interactive refinement right after
-uv run clerk meeting.mp4 --experimental -i
+# 1. Run full pipeline with glossary/context and open the TUI right after
+uv run clerk meeting.mp4 --gpu --glossary "SERPRO, LGPD" --context "Alinhamento de migração" --experimental -i
 
-# 2. Or open an existing Ata directly (auto-discovers companion meeting_transcript.srt)
-uv run clerk output/meeting_ata.md --experimental
+# 2. Re-summarize an existing .srt without re-transcribing and open the TUI
+uv run clerk output/meeting_transcript.srt --gpu --experimental -i
+
+# 3. Open an existing Ata directly (auto-discovers companion .srt and _context.json if present; works without .srt too)
+uv run clerk output/meeting_ata.md --gpu --experimental
 ```
 
-### Interactive Slash Commands & Workflow
+### TUI Keybindings & Workflow
 
-- **Natural Refinement**: Type instructions like *"Participants were Gabriel (Tech Lead) and Mônica (PM). Attribute the database migration in Encaminhamentos to Gabriel."*
-- **Diff & Confirmation**: Proposed edits preserve untouched `##` sections intact, display a colorized unified diff (`+` / `-`), and prompt you to **Accept & save**, **Discard**, or **Ask model to adjust further**.
-- **`/search <query>`**: Instant `rg` / `grep` search over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` subtitle windows without waiting for the LLM.
-- **`/show`**: Render the current `Ata` Markdown in the terminal.
-- **`/diff`**: Inspect all changes made since the start of the interactive session.
-- **`/undo`**: Revert the last accepted edit both in memory and on disk.
-- **`/help`** / **`/exit`**: View command help or exit and unload the Ollama model from memory.
+- **`j` / `k` / `Ctrl+d` / `Ctrl+u` / `g` / `G`**: Vim-compatible scrolling in the Ata pane, Diff modal, and SRT search results (`/` also opens SRT search).
+- **`f` · Fix Term**: Deterministic case-insensitive whole-word find/replace (e.g. `CERPRO -> SERPRO`) with live match preview across `.srt` + `.md`. Creates a one-time `<stem>_transcript.srt.orig` backup on first transcript edit and records the rule in `<stem>_context.json`.
+- **`c` · Context**: Edit participants, meeting background/objective, and glossary terms; persisted immediately to `<stem>_context.json`.
+- **`r` · Refine Section**: Pick a single section (`Contexto`, `Decisões`, etc.) and describe what's missing or wrong. Sends only that section + context + relevant SRT excerpts to Ollama, stitches only that section back in, and requires unified diff confirmation before saving.
+- **`R` · Re-generate**: Re-runs full summarization using the updated `<stem>_context.json` and corrected `.srt` (requires a companion `.srt`), with diff confirmation before overwriting.
+- **`s` / `/` · Search SRT**: Instant `rg` / `grep` search over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.
+- **`d` · Diff**: Inspect all changes made since the start of the session.
+- **`u` · Undo**: Revert the last change (restores both `.md` and `.srt` on disk when applicable).
+- **`q` · Quit**: Exit the TUI and unload the Ollama model from memory.
 
 ---
 
@@ -159,6 +170,8 @@ All outputs are suffixed with the input file/video name and saved to `--output-d
 - **`<name>_resume.md`**: Video summary (used when `--video` is set or processing video URLs).
 - **`<name>_ata.md`**: Meeting minutes / Ata summary (used when `--meeting` is set or processing local audio/meeting files).
 - **`<name>_metadata.json`**: Execution timings, models used, and audio metrics.
+- **`<name>_context.json`**: Per-meeting participants, background, glossary, and deterministic term replacement rules (created when context/glossary or TUI edits are used).
+- **`<name>_transcript.srt.orig`**: One-time automatic backup of the original Whisper transcript created before the first deterministic term replacement in the TUI.
 - **`<name>_normalized.wav`**: 16kHz mono audio extracted from input.
 
 ---
