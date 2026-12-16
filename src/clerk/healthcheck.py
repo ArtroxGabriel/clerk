@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -10,7 +9,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from .backends.ollama import DEFAULT_OLLAMA_BASE_URL
+from .backends.ollama import resolve_ollama_base_url
 from .config import ResolvedConfig, is_gpu_available
 
 logger = logging.getLogger(__name__)
@@ -96,24 +95,13 @@ def _model_matches(requested: str, installed_names: set[str]) -> bool:
     return ":" not in req and f"{req}:latest" in installed_names
 
 
-def _resolve_ollama_base_url(base_url: str | None = None) -> str:
-    if base_url:
-        return base_url.rstrip("/")
-    env_host = os.environ.get("OLLAMA_HOST", "").strip()
-    if not env_host:
-        return DEFAULT_OLLAMA_BASE_URL
-    if not env_host.startswith(("http://", "https://")):
-        env_host = f"http://{env_host}"
-    return env_host.rstrip("/")
-
-
 def _is_loopback_url(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
     return host in {"127.0.0.1", "localhost", "::1"}
 
 
 def _check_ollama(model_name: str, base_url: str | None = None) -> HealthCheckItem:
-    clean_url = _resolve_ollama_base_url(base_url)
+    clean_url = resolve_ollama_base_url(base_url)
     timeout = httpx.Timeout(HEALTHCHECK_TIMEOUT_SECONDS, connect=HEALTHCHECK_CONNECT_TIMEOUT_SECONDS)
     try:
         with httpx.Client(timeout=timeout, trust_env=not _is_loopback_url(clean_url)) as client:
@@ -134,6 +122,13 @@ def _check_ollama(model_name: str, base_url: str | None = None) -> HealthCheckIt
             name="Ollama Server",
             ok=False,
             detail=f"Cannot connect to Ollama at {clean_url} ({exc}). Ensure Ollama is running ('ollama serve').",
+        )
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        logger.debug("Ollama healthcheck error for %s: %s", clean_url, exc)
+        return HealthCheckItem(
+            name="Ollama Server",
+            ok=False,
+            detail=f"Invalid Ollama configuration or HTTP error for {clean_url} ({exc}).",
         )
 
     if resp.status_code != 200:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 from urllib.parse import urlparse
 
@@ -24,6 +25,20 @@ DEFAULT_OLLAMA_OPTIONS: dict[str, int | float] = {
     "top_p": 0.9,
     "repeat_penalty": 1.05,
 }
+
+
+def resolve_ollama_base_url(base_url: str | None = None) -> str:
+    """Resolves the Ollama server URL from explicit arg, OLLAMA_BASE_URL, OLLAMA_HOST, or default."""
+    raw = (
+        (base_url or "").strip()
+        or os.environ.get("OLLAMA_BASE_URL", "").strip()
+        or os.environ.get("OLLAMA_HOST", "").strip()
+    )
+    if not raw:
+        return DEFAULT_OLLAMA_BASE_URL
+    if not raw.startswith(("http://", "https://")):
+        raw = f"http://{raw}"
+    return raw.rstrip("/")
 
 
 def _parse_tool_calls(raw_calls: list[dict[str, Any]] | None) -> tuple[ToolCall, ...]:

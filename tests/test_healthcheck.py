@@ -197,3 +197,54 @@ def test_render_healthcheck_report_modes() -> None:
     fail_out = fail_console.export_text()
     assert "Failed" in fail_out
     assert "Cannot connect" in fail_out
+
+
+def test_ollama_base_url_resolution_consistent_between_healthcheck_and_backend(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from clerk.backends.factory import get_backend
+    from clerk.backends.ollama import OllamaBackend, resolve_ollama_base_url
+
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    monkeypatch.setenv("OLLAMA_HOST", "ollama.internal:11434/")
+    assert resolve_ollama_base_url() == "http://ollama.internal:11434"
+    backend = get_backend("ollama")
+    assert isinstance(backend, OllamaBackend)
+    assert backend.base_url == "http://ollama.internal:11434"
+
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://remote-ollama.example.com/")
+    assert resolve_ollama_base_url() == "https://remote-ollama.example.com"
+    backend2 = get_backend("ollama")
+    assert isinstance(backend2, OllamaBackend)
+    assert backend2.base_url == "https://remote-ollama.example.com"
+
+    cfg = _make_cfg(tmp_path, summarize_only=True)
+    mock_client = _mock_ollama_client(models=["gemma4:e2b"])
+    with patch("clerk.healthcheck.httpx.Client", return_value=mock_client):
+        report = run_healthcheck(cfg)
+
+    assert report.ok is True
+    mock_client.get.assert_called_once_with("https://remote-ollama.example.com/api/tags")
+
+
+def test_healthcheck_ollama_catches_invalid_url_and_proxy_errors(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path, summarize_only=True)
+    with patch(
+        "clerk.healthcheck.httpx.Client",
+        return_value=_mock_ollama_client(side_effect=httpx.ProxyError("proxy failed")),
+    ):
+        report = run_healthcheck(cfg)
+
+    assert report.ok is False
+    ollama_item = next(i for i in report.items if i.name == "Ollama Server")
+    assert "proxy failed" in ollama_item.detail
+
+    with patch(
+        "clerk.healthcheck.httpx.Client",
+        return_value=_mock_ollama_client(side_effect=httpx.InvalidURL("bad url")),
+    ):
+        report2 = run_healthcheck(cfg)
+
+    assert report2.ok is False
+    ollama_item2 = next(i for i in report2.items if i.name == "Ollama Server")
+    assert "bad url" in ollama_item2.detail
