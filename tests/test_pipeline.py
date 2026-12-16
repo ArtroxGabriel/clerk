@@ -396,4 +396,68 @@ def test_run_pipeline_auto_language_alignment(tmp_path: Path) -> None:
         assert metadata_res["language"] == "en"
 
 
+def test_run_pipeline_with_meeting_context_forwards_hotwords_and_prompt_block(tmp_path: Path) -> None:
+    from clerk.context import MeetingContext
+
+    input_path = tmp_path / "sprint.mp3"
+    input_path.write_text("audio contents")
+    output_dir = tmp_path / "output"
+
+    ctx = MeetingContext(
+        participants=["Ana Lima"],
+        background="Sprint review do backend",
+        glossary=["Kubernetes", "LGPD"],
+    )
+    mock_metadata = {"language": "pt", "duration": 30.0}
+    mock_srt = "1\n00:00:00,000 --> 00:00:02,000\nAna Lima falou sobre Kubernetes"
+
+    with patch("clerk.pipeline.extract_audio", return_value=output_dir / "sprint_normalized.wav"), \
+         patch("clerk.pipeline.transcribe_file", return_value=("Ana Lima falou sobre Kubernetes", mock_srt, mock_metadata)) as mock_transcribe, \
+         patch("clerk.pipeline.summarize_transcript", return_value="## Contexto\n* Sprint review") as mock_summarize:
+
+        run_pipeline(
+            input_path=input_path,
+            output_dir=output_dir,
+            whisper_model="tiny",
+            whisper_device="cpu",
+            whisper_compute_type="int8",
+            llm_model="LiquidAI/lfm2.5-1.2b-instruct",
+            language="pt",
+            meeting_context=ctx,
+        )
+
+    assert (output_dir / "sprint_context.json").exists()
+    assert "Kubernetes" in mock_transcribe.call_args.kwargs["hotwords"]
+    assert "Ana Lima" in mock_transcribe.call_args.kwargs["hotwords"]
+    assert "Sprint review do backend" in mock_summarize.call_args.kwargs["meeting_context"]
+    assert "Kubernetes" in mock_summarize.call_args.kwargs["meeting_context"]
+
+
+def test_run_pipeline_summarize_only_forwards_meeting_context(tmp_path: Path) -> None:
+    from clerk.context import MeetingContext
+
+    srt_path = tmp_path / "sync_transcript.srt"
+    srt_path.write_text("1\n00:00:00,000 --> 00:00:02,000\nDiscussão sobre LGPD", encoding="utf-8")
+    output_dir = tmp_path / "output"
+
+    ctx = MeetingContext(background="Reunião jurídica", glossary=["LGPD"])
+
+    with patch("clerk.pipeline.summarize_transcript", return_value="## Contexto\n* LGPD") as mock_summarize:
+        run_pipeline(
+            input_path=srt_path,
+            output_dir=output_dir,
+            whisper_model="tiny",
+            whisper_device="cpu",
+            whisper_compute_type="int8",
+            llm_model="LiquidAI/lfm2.5-1.2b-instruct",
+            language="pt",
+            summarize_only=True,
+            meeting_context=ctx,
+        )
+
+    assert (output_dir / "sync_context.json").exists()
+    assert "Reunião jurídica" in mock_summarize.call_args.kwargs["meeting_context"]
+    assert "LGPD" in mock_summarize.call_args.kwargs["meeting_context"]
+
+
 
