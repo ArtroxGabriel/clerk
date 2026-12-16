@@ -203,3 +203,18 @@ def test_run_interactive_session_requires_file_and_tty(tmp_path: Path) -> None:
     mock_app.run.assert_called_once()
     assert backend.cleaned_up is True
     assert (tmp_path / "call_context.json").exists()
+
+
+def test_regenerate_ata_with_caller_owned_backend_does_not_cleanup(tmp_path: Path) -> None:
+    srt = tmp_path / "sync_transcript.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:04,000\nDiscutimos a entrega do Kubernetes hoje.\n", encoding="utf-8")
+    backend = FakeBackend(["## Contexto\n* Entrega do Kubernetes.\n"])
+
+    result = regenerate_ata_with_context(
+        srt,
+        MeetingContext(glossary=["Kubernetes"]),
+        backend=backend,
+    )
+
+    assert "Kubernetes" in result
+    assert backend.cleaned_up is False

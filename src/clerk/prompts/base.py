@@ -32,7 +32,7 @@ def inject_meeting_context(prompt: str, meeting_context: str | None) -> str:
         "- NEVER create a bullet point listing glossary terms, canonical terms/acronyms, spelling fixes, "
         "or participant roll-calls (e.g., never write 'Termos/Acrônimos canônicos mencionados: ...').\n\n"
     )
-    for marker in ("Transcript:\n", "Items to consolidate:\n"):
+    for marker in ("Transcript:\n", "Items to consolidate:\n", "Extracted names:\n"):
         if marker in prompt:
             return prompt.replace(marker, context_block + marker, 1)
     return f"{context_block}{prompt}"
@@ -49,7 +49,9 @@ class PromptStrategy(Protocol):
     ) -> str:
         ...
 
-    def build_review_prompt(self, draft: str, language: str) -> str:
+    def build_review_prompt(
+        self, draft: str, language: str, meeting_context: str | None = None
+    ) -> str:
         ...
 
 
@@ -72,8 +74,11 @@ class BasePromptStrategy:
         rendered = self.CONSOLIDATE_PROMPT.format(category=category, items=items, language=language)
         return inject_meeting_context(rendered, meeting_context)
 
-    def build_review_prompt(self, draft: str, language: str) -> str:
-        return self.REVIEW_PROMPT.format(draft=draft, language=language)
+    def build_review_prompt(
+        self, draft: str, language: str, meeting_context: str | None = None
+    ) -> str:
+        rendered = self.REVIEW_PROMPT.format(draft=draft, language=language)
+        return inject_meeting_context(rendered, meeting_context)
 
 
 class PromptManager:

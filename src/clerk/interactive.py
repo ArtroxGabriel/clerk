@@ -241,6 +241,7 @@ def regenerate_ata_with_context(
         is_gpu_model=is_gpu,
         backend=backend,
         meeting_context=context.format_context_block(),
+        cleanup_backend=backend is None,
     )
 
 

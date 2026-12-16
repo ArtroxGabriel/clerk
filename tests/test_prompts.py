@@ -111,3 +111,18 @@ def test_custom_prompt_strategy() -> None:
     assert "Simple summary prompt for English" in p_auto
     assert "<<<TRANSCRIPT>>>\nmy transcript\n<<<END TRANSCRIPT>>>" in p_auto
 
+
+def test_custom_prompt_injects_meeting_context_before_transcript_body() -> None:
+    from clerk.prompts import CustomPromptStrategy
+
+    strat = CustomPromptStrategy("Summarize in {language}:\n{transcript}")
+    transcript_with_marker = "Intro line.\nTranscript:\nActual spoken words."
+    prompt = strat.build_summary_prompt(
+        transcript_with_marker,
+        "Portuguese",
+        is_video=False,
+        meeting_context="Glossary: Kubernetes",
+    )
+    assert prompt.index("<<<MEETING_CONTEXT>>>") < prompt.index("Intro line.")
+    assert "Intro line.\nTranscript:\nActual spoken words." in prompt
+

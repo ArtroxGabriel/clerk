@@ -309,13 +309,16 @@ def _review_consolidated_summary(
     lang_name: str,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> str:
     """Extracts phonetic entity replacement pairs via LLM and applies them across the draft."""
     logger.info("Reviewing consolidated summary for entity consistency...")
     if progress_callback:
         progress_callback(f"Reviewing entity consistency with {model_name}...")
     candidates = _extract_candidate_entities(f"{transcript}\n{draft}")
-    prompt = prompt_strategy.build_review_prompt(draft=candidates or draft, language=lang_name)
+    prompt = prompt_strategy.build_review_prompt(
+        draft=candidates or draft, language=lang_name, meeting_context=meeting_context
+    )
     mapping_output = backend.generate(prompt)
     if not mapping_output:
         return draft
@@ -352,6 +355,7 @@ def summarize_transcript(
     backend: LLMBackend | None = None,
     progress_callback: Callable[[str], None] | None = None,
     meeting_context: str | None = None,
+    cleanup_backend: bool = True,
 ) -> str:
     """Generates structured summary for a transcript using an LLM backend."""
     cleaned_transcript = clean_srt_for_prompt(transcript)
@@ -422,7 +426,15 @@ def summarize_transcript(
             meeting_context=meeting_context,
         )
         return _review_consolidated_summary(
-            draft, cleaned_transcript, prompt_strategy, active_backend, lang_name, model_name, progress_callback
+            draft,
+            cleaned_transcript,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
     finally:
-        active_backend.cleanup()
+        if cleanup_backend:
+            active_backend.cleanup()

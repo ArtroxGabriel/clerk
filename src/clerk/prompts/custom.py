@@ -36,16 +36,16 @@ class CustomPromptStrategy:
 
         template = self.summary_template
         if "{transcript}" in template:
-            prompt = template.replace("{transcript}", transcript)
-            prompt = prompt.replace("{language}", language)
-            return inject_meeting_context(prompt, meeting_context)
+            prompt_template = inject_meeting_context(template.replace("{language}", language), meeting_context)
+            return prompt_template.replace("{transcript}", transcript)
 
         # If user template omits {transcript} placeholder, append transcript with security delimiters
         formatted = template.replace("{language}", language)
-        rendered = (
-            f"{formatted}\n\nTranscript:\n<<<TRANSCRIPT>>>\n{transcript}\n<<<END TRANSCRIPT>>>"
+        prompt_template = inject_meeting_context(
+            f"{formatted}\n\nTranscript:\n<<<TRANSCRIPT>>>\n{{transcript}}\n<<<END TRANSCRIPT>>>",
+            meeting_context,
         )
-        return inject_meeting_context(rendered, meeting_context)
+        return prompt_template.replace("{transcript}", transcript)
 
     def build_consolidation_prompt(
         self, category: str, items: str, language: str, meeting_context: str | None = None
@@ -62,16 +62,24 @@ class CustomPromptStrategy:
 
         template = self.consolidation_template
         if "{items}" in template:
-            prompt = template.replace("{items}", items)
-            prompt = prompt.replace("{category}", category)
-            prompt = prompt.replace("{language}", language)
-            return inject_meeting_context(prompt, meeting_context)
+            prompt_template = inject_meeting_context(
+                template.replace("{category}", category).replace("{language}", language),
+                meeting_context,
+            )
+            return prompt_template.replace("{items}", items)
 
         formatted = template.replace("{category}", category).replace("{language}", language)
-        rendered = f"{formatted}\n\nItems to consolidate:\n<<<ITEMS>>>\n{items}\n<<<END ITEMS>>>"
-        return inject_meeting_context(rendered, meeting_context)
+        prompt_template = inject_meeting_context(
+            f"{formatted}\n\nItems to consolidate:\n<<<ITEMS>>>\n{{items}}\n<<<END ITEMS>>>",
+            meeting_context,
+        )
+        return prompt_template.replace("{items}", items)
 
-    def build_review_prompt(self, draft: str, language: str) -> str:
+    def build_review_prompt(
+        self, draft: str, language: str, meeting_context: str | None = None
+    ) -> str:
         if self.fallback_strategy:
-            return self.fallback_strategy.build_review_prompt(draft=draft, language=language)
+            return self.fallback_strategy.build_review_prompt(
+                draft=draft, language=language, meeting_context=meeting_context
+            )
         raise ValueError("No fallback strategy provided for review prompt.")
