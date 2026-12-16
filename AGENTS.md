@@ -60,7 +60,7 @@ clerk/
     ├── test_audio.py           # Tests for audio extraction, yt-dlp subtitles/audio & YouTube ID regex
     ├── test_backends.py        # Tests for OllamaBackend, /api/chat, tool-calling & backend factory
     ├── test_cli.py             # Tests for CLI flags, positional target, presets, -i & recovery loop
-    ├── test_interactive.py     # Tests for CPU/GPU interactive strategies, section merging & undo loop
+    ├── test_interactive.py     # Tests for scoped single-section refinement, full re-generation & SRT resolution
     ├── test_pipeline.py        # Integration tests for end-to-end pipeline & step execution
     ├── test_prompts.py         # Tests for prompt strategy generation, noise detection & custom templates
     ├── test_srt_search.py      # Tests for SRT block parsing, rg/grep/Python search & windowing
@@ -73,7 +73,7 @@ clerk/
 
 - **`src/clerk/audio.py`**: Manages `ffmpeg` verification and execution for audio normalization to 16kHz mono WAV, as well as `yt-dlp` YouTube audio extraction with title restriction.
 - **`src/clerk/cli.py`**: Entrypoint for the `clerk` CLI using Typer. Handles preset management (`cpu`, `fast`, `gpu`, `cuda`, `accurate`), option verification (CPU compute type checks), execution time formatting (`hh:mm:ss:mm`), custom prompt flags, interactive mode flags (`-i` / `--interactive`, `--srt`), and the interactive recovery loop.
-- **`src/clerk/interactive.py`**: Implements the interactive Ata/summary refinement session (`run_interactive_session`), CPU vs. GPU interactive strategies (`CpuInteractiveStrategy` and `GpuInteractiveStrategy`), companion `.srt` discovery (`resolve_companion_srt`), section-preserving Markdown patching (`merge_ata_sections`), slash commands (`/search`, `/show`, `/diff`, `/undo`, `/help`, `/exit`), and immediate persistence with an in-memory undo stack.
+- **`src/clerk/interactive.py`**: Implements scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation with context (`regenerate_ata_with_context`), companion `.srt` discovery (`resolve_companion_srt`), unified diff generation, and the Textual TUI session launcher (`run_interactive_session`).
 - **`src/clerk/pipeline.py`**: Orchestrates sequential or isolated pipeline steps: Audio extraction $\rightarrow$ Whisper STT transcription $\rightarrow$ Ollama LLM summarization $\rightarrow$ Output file creation.
 - **`src/clerk/prompts/`**: Encapsulates prompt strategy logic (`CpuPromptStrategy`, `GpuPromptStrategy`, `CustomPromptStrategy`), provides `clean_srt_for_prompt`, `clean_llm_output` (universal `<<<...>>>` tag stripper), and `is_meaningful_transcript` (noise/hallucination guard rail).
 - **`src/clerk/srt_search.py`**: Parses `.srt` subtitle files into line-indexed `SrtBlock` objects and executes fast case-insensitive line searches via `rg` (ripgrep), falling back to `grep` and Python `re`, returning merged `±1` neighbor `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).

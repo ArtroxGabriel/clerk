@@ -21,8 +21,8 @@ Handles system binary checks (`ffmpeg`, `yt-dlp`), YouTube subtitle fast-path (`
 ### 5. [Pipeline Coordinator (`src/clerk/pipeline.py`)](pipeline.md)
 Coordinates sequential and isolated stage execution (Audio $\rightarrow$ Transcribe $\rightarrow$ Summarize), immediate step file persistence, execution timing metrics calculation, and JSON metadata generation (`<stem>_metadata.json`).
 
-### 6. [Interactive Refinement & SRT Search (`src/clerk/interactive.py` & `src/clerk/srt_search.py`)](interactive.md)
-Provides a multi-turn interactive TUI session (`--interactive` / `-i`) backed by `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` block windowing, `CpuInteractiveStrategy` (deterministic SRT pre-search) vs. `GpuInteractiveStrategy` (agentic `search_srt` tool-calling), section-safe Markdown patching, Rich diff preview, and `/undo` persistence.
+### 6. [Interactive Refinement, TUI & SRT Search (`src/clerk/interactive.py`, `src/clerk/tui.py` & `src/clerk/srt_search.py`)](interactive.md)
+Provides a full-screen alternate-screen Textual TUI (`--experimental -i` / `--experimental <ata.md>`) with Vim motions, deterministic find/replace across Ata & SRT (with `.srt.orig` backup and regex/case/word options), `<stem>_context.json` sidecar editing, scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation (`regenerate_ata_with_context`), `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` search, unified diff confirmation, output consolidation, and Undo.
 
 ### 7. [CLI Application (`src/clerk/cli.py`)](cli.md)
 Entrypoint powered by Typer. Handles hardware/speed presets (`cpu`, `fast`, `gpu`, `cuda`, `accurate`), upfront CPU compute type validation, `.srt` and `.md` target auto-detection, centisecond execution time formatting (`hh:mm:ss:mm`), and the interactive error recovery loop.

@@ -353,46 +353,6 @@ def prompt_recovery_menu(
     return current_llm, current_whisper, current_compute, current_device, False
 
 
-
-def render_interactive_banner(
-    summary_path: Path,
-    srt_path: Path | None,
-    llm_model: str,
-    strategy_name: str,
-    console: Console | None = None,
-) -> None:
-    """Display interactive session header with active files, strategy, and slash commands."""
-    out = console or get_console()
-    srt_disp = (
-        f"[bold green]{srt_path.name}[/bold green] [dim]({srt_path})[/dim]"
-        if srt_path
-        else "[dim yellow]Not found (Ata-only mode)[/dim yellow]"
-    )
-
-    grid = Table.grid(padding=(0, 2))
-    grid.add_column(style="bold cyan", justify="right")
-    grid.add_column(style="white")
-    grid.add_row("Summary File:", f"[bold magenta]{summary_path.name}[/bold magenta] [dim]({summary_path})[/dim]")
-    grid.add_row("SRT Grounding:", srt_disp)
-    grid.add_row("LLM & Strategy:", f"[bold]{llm_model}[/bold] [dim]({strategy_name})[/dim]")
-    grid.add_row(
-        "Commands:",
-        "[cyan]/search <term>[/cyan] · [cyan]/show[/cyan] · [cyan]/diff[/cyan] · [cyan]/undo[/cyan] · [cyan]/help[/cyan] · [cyan]/exit[/cyan]",
-    )
-    grid.add_row(
-        "Tip:",
-        "[dim]Tell me who participated, assign action-item owners, add meeting context, or ask about the transcript.[/dim]",
-    )
-    out.print(
-        Panel(
-            grid,
-            title="[bold cyan]💬 Interactive Ata Refinement[/bold cyan] [bold yellow][EXPERIMENTAL][/bold yellow]",
-            border_style="cyan",
-            padding=(1, 2),
-        )
-    )
-
-
 def render_srt_search_results(
     query: str,
     matches: list[SrtMatchWindow],
@@ -447,21 +407,6 @@ def render_ata_diff(
             diff_text.append(f"  {line.lstrip()}\n", style="dim")
 
     out.print(Panel(diff_text, title=f"[bold yellow]± {title}[/bold yellow]", border_style="yellow", padding=(1, 2)))
-
-
-def prompt_edit_confirmation(summary_filename: str, is_interactive: bool | None = None) -> str:
-    """Ask the user whether to accept, discard, or further adjust a proposed Ata update."""
-    interactive = is_interactive if is_interactive is not None else sys.stdin.isatty()
-    if not interactive:
-        return "discard"
-
-    choices = [
-        questionary.Choice(f"✔ Accept & save to {summary_filename}", value="accept"),
-        questionary.Choice("✖ Discard this change", value="discard"),
-        questionary.Choice("✎ Ask model to adjust further", value="adjust"),
-    ]
-    selected = questionary.select("Apply proposed update to the Ata?", choices=choices).ask()
-    return str(selected) if selected in ("accept", "discard", "adjust") else "discard"
 
 
 def render_healthcheck_report(
