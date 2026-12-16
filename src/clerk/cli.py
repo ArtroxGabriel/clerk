@@ -23,7 +23,7 @@ from .config import (
     is_gpu_available,
     resolve_cli_config,
 )
-from .context import MeetingContext, consolidate_outputs, parse_csv_items, parse_glossary_input
+from .context import MeetingContext, consolidate_outputs, parse_csv_items
 from .healthcheck import run_healthcheck
 from .interactive import resolve_companion_srt, run_interactive_session
 from .pipeline import run_pipeline
@@ -180,7 +180,7 @@ def _prompt_preflight_context() -> MeetingContext | None:
     ctx = MeetingContext(
         participants=parse_csv_items(participants_raw),
         background=(background_raw or "").strip(),
-        glossary=parse_glossary_input(glossary_raw),
+        glossary=parse_csv_items(glossary_raw),
     )
     return None if ctx.is_empty() else ctx
 
@@ -461,11 +461,14 @@ def main(
                         else resolve_companion_srt(summary_path)
                     )
                 )
+                effective_lang = (
+                    (metadata.get("language") or "pt") if cfg.language.lower() == "auto" else cfg.language
+                )
                 interactive_kwargs = {
                     "summary_path": summary_path,
                     "srt_path": effective_srt,
                     "llm_model": cfg.llm_model,
-                    "language": cfg.language,
+                    "language": effective_lang,
                     "is_video": cfg.is_video,
                     "is_gpu": is_gpu_mode,
                 }

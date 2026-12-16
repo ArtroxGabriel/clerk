@@ -319,6 +319,10 @@ def preview_term_replacement(
         whole_word=whole_word,
         use_regex=use_regex,
     )
+    if use_regex:
+        first_match = pattern.search(ata_text) or (pattern.search(srt_text) if srt_text else None)
+        if first_match is not None:
+            first_match.expand(clean_right)
     ata_count = len(pattern.findall(ata_text))
     srt_count = len(pattern.findall(srt_text)) if srt_text else 0
 
@@ -388,7 +392,7 @@ def apply_term_replacement(
     if ata_matches > 0:
         summary_path.write_text(updated_ata, encoding="utf-8")
 
-    if not use_regex and clean_wrong and clean_right and clean_wrong != clean_right:
+    if (ata_matches > 0 or srt_matches > 0) and not use_regex and clean_wrong and clean_right and clean_wrong != clean_right:
         context.replacements[clean_wrong] = clean_right
         if clean_right.lower() not in {g.lower() for g in context.glossary}:
             context.glossary.append(clean_right)

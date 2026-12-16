@@ -4,8 +4,9 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
+from rich.markup import escape as escape_markup
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -22,7 +23,6 @@ from .context import (
     consolidate_outputs,
     find_consolidatable_files,
     parse_csv_items,
-    parse_glossary_input,
     preview_term_replacement,
     save_meeting_context,
 )
@@ -66,11 +66,12 @@ def _scroll_container_vim(container: VerticalScroll, action: str) -> None:
 
 @dataclass(frozen=True)
 class UndoSnapshot:
-    """Captures Ata and optional SRT state prior to a mutation so Undo restores both."""
+    """Captures Ata, optional SRT, and optional MeetingContext state prior to a mutation."""
 
     ata_text: str
     srt_text: str | None
     description: str
+    context_data: dict[str, Any] | None = None
 
 
 def _render_colored_diff(diff_text: str) -> Text:
@@ -196,10 +197,10 @@ class FixTermModal(ModalScreen[TermReplacementRequest | None]):
                 use_regex=req.use_regex,
             )
         except re.error as exc:
-            preview_widget.update(f"[red]Invalid regex pattern:[/red] {exc}")
+            preview_widget.update(f"[red]Invalid regex:[/red] {escape_markup(str(exc))}")
             return
         lines = [f"Matches -> Ata: {preview.ata_matches} | SRT: {preview.srt_matches} (Total: {preview.total_matches})"]
-        lines.extend(preview.sample_lines)
+        lines.extend(escape_markup(line) for line in preview.sample_lines)
         preview_widget.update("\n".join(lines))
 
     @on(Input.Changed)
@@ -218,9 +219,17 @@ class FixTermModal(ModalScreen[TermReplacementRequest | None]):
             return
         if req.use_regex:
             try:
-                re.compile(req.wrong)
+                preview_term_replacement(
+                    req.wrong,
+                    req.right,
+                    self._ata_text,
+                    self._srt_text,
+                    case_sensitive=req.case_sensitive,
+                    whole_word=req.whole_word,
+                    use_regex=True,
+                )
             except re.error as exc:
-                self.query_one("#fix-preview", Static).update(f"[red]Invalid regex pattern:[/red] {exc}")
+                self.query_one("#fix-preview", Static).update(f"[red]Invalid regex:[/red] {escape_markup(str(exc))}")
                 return
         self.dismiss(req)
 
@@ -281,7 +290,7 @@ class ContextModal(ModalScreen[MeetingContext | None]):
     def _on_save(self) -> None:
         participants = parse_csv_items(self.query_one("#ctx-participants", Input).value)
         background = self.query_one("#ctx-background", TextArea).text.strip()
-        glossary = parse_glossary_input(self.query_one("#ctx-glossary", Input).value)
+        glossary = parse_csv_items(self.query_one("#ctx-glossary", Input).value)
         updated = MeetingContext(
             participants=participants,
             background=background,
@@ -403,7 +412,7 @@ class DiffConfirmModal(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="diff-dialog"):
-            yield Label(f"[bold cyan]{self._title}[/bold cyan]")
+            yield Label(f"[bold cyan]{escape_markup(self._title)}[/bold cyan]")
             with VerticalScroll(id="diff-scroll"):
                 yield Static(_render_colored_diff(self._diff_text), id="diff-body")
             with Horizontal(classes="modal-buttons"):
@@ -492,7 +501,7 @@ class SearchSrtModal(ModalScreen[None]):
                     if (self._srt_path and self._srt_path.exists())
                     else "No companion .srt file available for search."
                 )
-                yield Static(initial, id="search-results")
+                yield Static(initial, id="search-results", markup=False)
             with Horizontal(classes="modal-buttons"):
                 yield Button("Close", variant="primary", id="close-btn")
 
@@ -593,7 +602,7 @@ class ConsolidateModal(ModalScreen[bool]):
                 "Remove temporary/backup files below? "
                 "[green]Kept: .md summary, _metadata.json, and .srt transcript.[/green]"
             )
-            yield Static(f"{file_lines}\n\nTotal to free: {_format_file_size(total_bytes)}", id="consolidate-list")
+            yield Static(f"{file_lines}\n\nTotal to free: {_format_file_size(total_bytes)}", id="consolidate-list", markup=False)
             with Horizontal(classes="modal-buttons"):
                 yield Button("Cancel", id="cancel-btn")
                 yield Button("Consolidate", variant="warning", id="confirm-consolidate-btn")
@@ -707,7 +716,7 @@ class ClerkRefineApp(App[None]):
                 yield Markdown(self.current_ata, id="ata-markdown")
             with Vertical(id="sidebar"):
                 yield Static(self._format_sidebar_text(), id="sidebar-info")
-                yield Static("Ready. Use keys below to refine the Ata.", id="status-banner")
+                yield Static("Ready. Use keys below to refine the Ata.", id="status-banner", markup=False)
         yield Footer()
 
     def _format_sidebar_text(self) -> str:
@@ -716,14 +725,14 @@ class ClerkRefineApp(App[None]):
         glossary = ", ".join(self.context.glossary) if self.context.glossary else "—"
         bg_preview = self.context.background[:120] + ("…" if len(self.context.background) > 120 else "") if self.context.background else "—"
         lines = [
-            f"[bold cyan]File:[/bold cyan] {self.summary_path.name}",
-            f"[bold cyan]SRT:[/bold cyan] {srt_label}",
-            f"[bold cyan]Model:[/bold cyan] {self.llm_model}",
+            f"[bold cyan]File:[/bold cyan] {escape_markup(self.summary_path.name)}",
+            f"[bold cyan]SRT:[/bold cyan] {escape_markup(srt_label)}",
+            f"[bold cyan]Model:[/bold cyan] {escape_markup(self.llm_model)}",
             "",
             "[bold magenta]Meeting Context[/bold magenta]",
-            f"[b]Participants:[/b] {participants}",
-            f"[b]Background:[/b] {bg_preview}",
-            f"[b]Glossary:[/b] {glossary}",
+            f"[b]Participants:[/b] {escape_markup(participants)}",
+            f"[b]Background:[/b] {escape_markup(bg_preview)}",
+            f"[b]Glossary:[/b] {escape_markup(glossary)}",
             f"[b]Term Fixes:[/b] {len(self.context.replacements)}",
             f"[b]Undo Steps:[/b] {len(self.undo_stack)}",
         ]
@@ -755,23 +764,29 @@ class ClerkRefineApp(App[None]):
         if result is None:
             return
         prev_srt = self.srt_path.read_text(encoding="utf-8") if (self.srt_path and self.srt_path.exists()) else None
-        outcome = apply_term_replacement(
-            result.wrong,
-            result.right,
-            summary_path=self.summary_path,
-            srt_path=self.srt_path,
-            context=self.context,
-            context_path=self.context_path,
-            case_sensitive=result.case_sensitive,
-            whole_word=result.whole_word,
-            use_regex=result.use_regex,
-        )
+        prev_context = self.context.to_dict()
+        try:
+            outcome = apply_term_replacement(
+                result.wrong,
+                result.right,
+                summary_path=self.summary_path,
+                srt_path=self.srt_path,
+                context=self.context,
+                context_path=self.context_path,
+                case_sensitive=result.case_sensitive,
+                whole_word=result.whole_word,
+                use_regex=result.use_regex,
+            )
+        except re.error as exc:
+            self._set_status(f"Invalid regex replacement: {exc}")
+            return
         if outcome.total_matches > 0:
             self.undo_stack.append(
                 UndoSnapshot(
                     ata_text=self.current_ata,
                     srt_text=prev_srt if outcome.srt_matches > 0 else None,
                     description=f"Replace {result.wrong} -> {result.right}",
+                    context_data=prev_context,
                 )
             )
             self.current_ata = outcome.updated_ata.strip()
@@ -902,6 +917,9 @@ class ClerkRefineApp(App[None]):
         self.summary_path.write_text(self.current_ata + "\n", encoding="utf-8")
         if snap.srt_text is not None and self.srt_path is not None:
             self.srt_path.write_text(snap.srt_text, encoding="utf-8")
+        if snap.context_data is not None:
+            self.context = MeetingContext.from_dict(snap.context_data)
+            save_meeting_context(self.context_path, self.context)
         self._refresh_ui(f"Undid: {snap.description}")
 
     def action_consolidate_files(self) -> None:
@@ -916,8 +934,9 @@ class ClerkRefineApp(App[None]):
             if not confirmed:
                 self._set_status("Consolidation cancelled.")
                 return
-            freed = sum(p.stat().st_size for p in targets if p.exists())
+            sizes = {p: p.stat().st_size for p in targets if p.exists()}
             removed = consolidate_outputs(self.summary_path, srt_path=self.srt_path)
+            freed = sum(sizes.get(p, 0) for p in removed)
             self._refresh_ui(
                 f"Consolidated: removed {len(removed)} temp/backup file(s) ({_format_file_size(freed)} freed)."
             )

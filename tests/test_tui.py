@@ -319,3 +319,114 @@ def test_tui_consolidate_removes_temp_and_keeps_core_files(tmp_path: Path) -> No
     assert ata.exists()
     assert meta.exists()
     assert srt.exists()
+
+
+def test_tui_fix_term_invalid_regex_replacement_and_markup_do_not_crash(tmp_path: Path) -> None:
+    from textual.widgets import Checkbox
+
+    ata = tmp_path / "sync_ata.md"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text("## Contexto\n* Migração K8s [/test] no cluster.\n", encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=None,
+        context=MeetingContext(background="Reunião sobre [/tag] e [bold]"),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("f")
+            await pilot.pause()
+            app.screen.query_one("#opt-regex", Checkbox).value = True
+            app.screen.query_one("#wrong-term", Input).value = r"K8s"
+            app.screen.query_one("#right-term", Input).value = r"Kubernetes \1"
+            await pilot.pause()
+            await pilot.click("#apply-btn")
+            await pilot.pause()
+            # Modal stays open with an error instead of crashing
+            assert len(app.screen_stack) == 2
+
+            # Character class containing [/\\] must not trigger Rich MarkupError
+            app.screen.query_one("#wrong-term", Input).value = r"[/\\]"
+            app.screen.query_one("#right-term", Input).value = "-"
+            await pilot.pause()
+            await pilot.click("#cancel-btn")
+            await pilot.pause()
+            await pilot.press("q")
+
+    asyncio.run(_run())
+    assert "K8s" in ata.read_text(encoding="utf-8")
+
+
+def test_tui_undo_restores_meeting_context_and_sidecar(tmp_path: Path) -> None:
+    from clerk.context import load_meeting_context
+
+    ata = tmp_path / "sync_ata.md"
+    srt = tmp_path / "sync_transcript.srt"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text("## Contexto\n* Migração no CERPRO.\n", encoding="utf-8")
+    srt.write_text("1\n00:00:01,000 --> 00:00:03,000\nUsamos o Cerpro.\n", encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(glossary=["LGPD"]),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("f")
+            await pilot.pause()
+            app.screen.query_one("#wrong-term", Input).value = "CERPRO"
+            app.screen.query_one("#right-term", Input).value = "SERPRO"
+            await pilot.pause()
+            await pilot.click("#apply-btn")
+            await pilot.pause()
+            assert app.context.replacements == {"CERPRO": "SERPRO"}
+            assert "SERPRO" in app.context.glossary
+
+            await pilot.press("u")
+            await pilot.pause()
+            assert app.context.replacements == {}
+            assert app.context.glossary == ["LGPD"]
+            await pilot.press("q")
+
+    asyncio.run(_run())
+    reloaded = load_meeting_context(ctx_path)
+    assert reloaded.replacements == {}
+    assert reloaded.glossary == ["LGPD"]
+
+
+def test_tui_context_modal_does_not_read_local_file_as_glossary(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    secret_file = tmp_path / "README.md"
+    secret_file.write_text("LINE1\nLINE2\nSECRET_CONTENT\n", encoding="utf-8")
+
+    ata = tmp_path / "sync_ata.md"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=None,
+        context=MeetingContext(),
+        context_path=ctx_path,
+        backend=FakeBackend([]),
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("c")
+            await pilot.pause()
+            app.screen.query_one("#ctx-glossary", Input).value = "README.md"
+            await pilot.click("#save-btn")
+            await pilot.pause()
+            await pilot.press("q")
+
+    asyncio.run(_run())
+    assert app.context.glossary == ["README.md"]

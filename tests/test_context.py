@@ -198,3 +198,36 @@ def test_consolidate_outputs_removes_only_temp_and_backup_files(tmp_path: Path) 
     assert ata.exists()
     assert meta.exists()
     assert srt.exists()
+
+
+def test_apply_term_replacement_zero_matches_does_not_mutate_context(tmp_path: Path) -> None:
+    ata = tmp_path / "call_ata.md"
+    ctx_path = tmp_path / "call_context.json"
+    ata.write_text("## Contexto\n* Nada relacionado.\n", encoding="utf-8")
+
+    ctx = MeetingContext()
+    result = apply_term_replacement(
+        "Inexistente",
+        "Substituto",
+        summary_path=ata,
+        srt_path=None,
+        context=ctx,
+        context_path=ctx_path,
+    )
+
+    assert result.total_matches == 0
+    assert ctx.replacements == {}
+    assert ctx.glossary == []
+    assert not ctx_path.exists()
+
+
+def test_preview_term_replacement_invalid_regex_template_raises() -> None:
+    import re
+
+    with pytest.raises(re.error):
+        preview_term_replacement(
+            "K8s",
+            r"Kubernetes \1",
+            "## Contexto\n* K8s cluster.\n",
+            use_regex=True,
+        )
