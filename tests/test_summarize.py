@@ -385,3 +385,21 @@ def test_summarize_multi_chunk_reports_progress_updates() -> None:
 
     assert any("chunk 1/" in u.lower() for u in updates)
     assert any("Contexto" in u for u in updates)
+
+
+def test_summarize_multi_chunk_passes_meeting_context_to_stage3_review() -> None:
+    long_transcript = "Professor João Silva apresentou o Kubernetes na reunião. " * 12
+    fake_backend = FakeLLMBackend("## Contexto\n- João Silva apresentou Kubernetes.")
+
+    summarize_transcript(
+        long_transcript,
+        max_words_per_chunk=25,
+        backend=fake_backend,
+        meeting_context="Participants: João Silva\nSpelling Dictionary: Kubernetes",
+    )
+
+    # Last prompt is Stage 3 entity review; it must include <<<MEETING_CONTEXT>>> before Extracted names:
+    review_prompt = fake_backend.generated_prompts[-1]
+    assert "<<<MEETING_CONTEXT>>>" in review_prompt
+    assert "João Silva" in review_prompt
+    assert review_prompt.index("<<<MEETING_CONTEXT>>>") < review_prompt.index("Extracted names:")

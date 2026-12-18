@@ -111,3 +111,31 @@ def test_custom_prompt_strategy() -> None:
     assert "Simple summary prompt for English" in p_auto
     assert "<<<TRANSCRIPT>>>\nmy transcript\n<<<END TRANSCRIPT>>>" in p_auto
 
+
+def test_custom_prompt_injects_meeting_context_before_transcript_body() -> None:
+    from clerk.prompts import CustomPromptStrategy
+
+    strat = CustomPromptStrategy("Summarize in {language}:\n{transcript}")
+    transcript_with_marker = "Intro line.\nTranscript:\nActual spoken words."
+    prompt = strat.build_summary_prompt(
+        transcript_with_marker,
+        "Portuguese",
+        is_video=False,
+        meeting_context="Glossary: Kubernetes",
+    )
+    assert prompt.index("<<<MEETING_CONTEXT>>>") < prompt.index("Intro line.")
+    assert "Intro line.\nTranscript:\nActual spoken words." in prompt
+
+
+def test_inject_meeting_context_instructs_synthesized_rewrite() -> None:
+    gpu_strat = PromptManager.get_strategy(is_gpu_model=True)
+    ctx = "Background / Objective:\nSprint 12 pre-planning for checkout API."
+    meeting_prompt = gpu_strat.build_summary_prompt("We discussed payment retries.", "Portuguese", is_video=False, meeting_context=ctx)
+    video_prompt = gpu_strat.build_summary_prompt("This video explains retries.", "Portuguese", is_video=True, meeting_context=ctx)
+
+    for prompt in (meeting_prompt, video_prompt):
+        assert "<<<MEETING_CONTEXT>>>" in prompt
+        assert "Do NOT copy or paste Background / Objective verbatim" in prompt
+        assert "synthesize and rewrite Background / Objective together with what was actually discussed" in prompt
+        assert "Resumo geral" in prompt
+

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
     from .config import ResolvedConfig
+    from .healthcheck import HealthCheckReport
     from .srt_search import SrtMatchWindow
 
 _stdout_console: Console | None = None
@@ -352,46 +353,6 @@ def prompt_recovery_menu(
     return current_llm, current_whisper, current_compute, current_device, False
 
 
-
-def render_interactive_banner(
-    summary_path: Path,
-    srt_path: Path | None,
-    llm_model: str,
-    strategy_name: str,
-    console: Console | None = None,
-) -> None:
-    """Display interactive session header with active files, strategy, and slash commands."""
-    out = console or get_console()
-    srt_disp = (
-        f"[bold green]{srt_path.name}[/bold green] [dim]({srt_path})[/dim]"
-        if srt_path
-        else "[dim yellow]Not found (Ata-only mode)[/dim yellow]"
-    )
-
-    grid = Table.grid(padding=(0, 2))
-    grid.add_column(style="bold cyan", justify="right")
-    grid.add_column(style="white")
-    grid.add_row("Summary File:", f"[bold magenta]{summary_path.name}[/bold magenta] [dim]({summary_path})[/dim]")
-    grid.add_row("SRT Grounding:", srt_disp)
-    grid.add_row("LLM & Strategy:", f"[bold]{llm_model}[/bold] [dim]({strategy_name})[/dim]")
-    grid.add_row(
-        "Commands:",
-        "[cyan]/search <term>[/cyan] · [cyan]/show[/cyan] · [cyan]/diff[/cyan] · [cyan]/undo[/cyan] · [cyan]/help[/cyan] · [cyan]/exit[/cyan]",
-    )
-    grid.add_row(
-        "Tip:",
-        "[dim]Tell me who participated, assign action-item owners, add meeting context, or ask about the transcript.[/dim]",
-    )
-    out.print(
-        Panel(
-            grid,
-            title="[bold cyan]💬 Interactive Ata Refinement[/bold cyan] [bold yellow][EXPERIMENTAL][/bold yellow]",
-            border_style="cyan",
-            padding=(1, 2),
-        )
-    )
-
-
 def render_srt_search_results(
     query: str,
     matches: list[SrtMatchWindow],
@@ -448,16 +409,43 @@ def render_ata_diff(
     out.print(Panel(diff_text, title=f"[bold yellow]± {title}[/bold yellow]", border_style="yellow", padding=(1, 2)))
 
 
-def prompt_edit_confirmation(summary_filename: str, is_interactive: bool | None = None) -> str:
-    """Ask the user whether to accept, discard, or further adjust a proposed Ata update."""
-    interactive = is_interactive if is_interactive is not None else sys.stdin.isatty()
-    if not interactive:
-        return "discard"
+def render_healthcheck_report(
+    report: HealthCheckReport,
+    elapsed_seconds: float | None = None,
+    verbose: bool = False,
+    console: Console | None = None,
+) -> None:
+    """Renders Step 0 preflight healthcheck results concisely when healthy, or as a detailed panel on warning/failure/verbose."""
+    out = console or get_console()
+    if report.ok and not report.has_warnings and not verbose:
+        print_step_complete(f"Step 0: Preflight healthcheck passed ({len(report.items)} checks)", elapsed_seconds, console=out)
+        return
 
-    choices = [
-        questionary.Choice(f"✔ Accept & save to {summary_filename}", value="accept"),
-        questionary.Choice("✖ Discard this change", value="discard"),
-        questionary.Choice("✎ Ask model to adjust further", value="adjust"),
-    ]
-    selected = questionary.select("Apply proposed update to the Ata?", choices=choices).ask()
-    return str(selected) if selected in ("accept", "discard", "adjust") else "discard"
+    table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 1))
+    table.add_column("Status", width=6, justify="center")
+    table.add_column("Check", style="bold")
+    table.add_column("Detail")
+
+    for item in report.items:
+        if not item.ok:
+            status = "[bold red]✗[/bold red]"
+            detail = f"[red]{item.detail}[/red]"
+        elif item.warning:
+            status = "[bold yellow]⚠[/bold yellow]"
+            detail = f"[yellow]{item.detail}[/yellow]"
+        else:
+            status = "[bold green]✓[/bold green]"
+            detail = item.detail
+        table.add_row(status, item.name, detail)
+
+    border = "red" if not report.ok else ("yellow" if report.has_warnings else "green")
+    title_state = "Failed" if not report.ok else ("Passed with Warnings" if report.has_warnings else "Passed")
+    timing_suffix = f" ({elapsed_seconds:.2f}s)" if elapsed_seconds is not None else ""
+    out.print(
+        Panel(
+            table,
+            title=f"[bold {border}]Step 0 · Preflight Healthcheck ({title_state}){timing_suffix}[/bold {border}]",
+            border_style=border,
+            padding=(0, 1),
+        )
+    )

@@ -11,7 +11,9 @@
 - **CPU vs GPU Strategy**: Features dedicated prompt strategies (`CpuPromptStrategy` for models like `LiquidAI/lfm2.5-1.2b-instruct`, `GpuPromptStrategy` for models like `gemma4:e2b` / `llama3.1:8b`, and `CustomPromptStrategy` for custom templates).
 - **Custom Prompt Overrides**: Supports overriding stage 1 summary/chunk prompts (`--prompt` or `--prompt-file`) and stage 2 consolidation prompts (`--consolidation-prompt` or `--consolidation-prompt-file`) with `{transcript}`, `{category}`, `{items}`, and `{language}` placeholder substitution.
 - **Isolated Step Execution & Resuming**: Supports running only transcription (`--transcribe-only`), only summarization (`--summarize-only` or passing `.srt` targets directly), experimental interactive Ata refinement (`--experimental -i` / `--experimental --interactive` or passing `.md` targets with `--experimental`), and resuming previous pipeline progress with `--resume` / `-r` (or forcing regeneration with `--force` / `-f`).
-- **Interactive Ata Refinement & SRT Grounding (`v3.0`, Experimental)**: Provides an experimental multi-turn interactive TUI session (gated behind `--experimental` with `--interactive` / `-i`) backed by Ollama `/api/chat` and a fast `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` block search engine (`src/clerk/srt_search.py`). Uses `CpuInteractiveStrategy` (deterministic SRT pre-search) for CPU models and `GpuInteractiveStrategy` (agentic `search_srt` tool-calling with deterministic fallback) for GPU models, allowing users to supply participant names, speaker roles/attributions, and meeting context, preview unified diffs, confirm or adjust edits, and `/undo` changes.
+- **Step 0 Preflight Healthcheck**: Runs option-aware preflight checks (`src/clerk/healthcheck.py`) before heavy pipeline stages (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability/model check, and SRT search engine; bypassable via `--skip-healthcheck`).
+- **Context Sidecar & Whisper Hotwords**: Supports `--context`, `--context-file` (`.json`/`.md`/`.txt`), and `--glossary` (comma-separated or `.txt` file), persisted to `<stem>_context.json` (`src/clerk/context.py`). Forwards glossary/participant terms to `faster-whisper`'s `hotwords` and injects `<<<MEETING_CONTEXT>>>` as silent spelling/background reference into Stage 1 & Stage 2 prompts.
+- **Interactive Ata Refinement & SRT Grounding (`v3.0`, Experimental)**: Provides an experimental full-screen, no-scroll **Textual TUI** (`src/clerk/tui.py`, gated behind `--experimental` with `-i` or `.md` targets) backed by deterministic term find/replace (with one-time `.srt.orig` backup), context sidecar editing, scoped single-section LLM refinement (`src/clerk/interactive.py`), full Ata re-generation, `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` search (`src/clerk/srt_search.py`), unified diff confirmation, and Undo.
 - **Immediate Step File Persistence**: Saves `.wav`, `.srt`, interim metadata, and accepted interactive `.md` edits to disk immediately after each step completes rather than waiting for pipeline completion, ensuring zero data loss if downstream steps fail.
 - **Smart Sentence Chunking**: Automatically breaks long transcripts (> 3000 words) at sentence and clause boundaries to prevent splitting in the middle of sentences or words.
 - **Security & Prompt Injection Protection**: Strips SRT timestamps and wraps prompts in `<<<TRANSCRIPT>>>` and `<<<ITEMS>>>` delimiters. Automatically sanitizes all `<<<...>>>` delimiter tags from final LLM responses (`clean_llm_output`).
@@ -36,26 +38,29 @@ clerk/
 │       │   ├── base.py         # LLMBackend protocol definition
 │       │   ├── factory.py      # Backend factory (get_backend)
 │       │   └── ollama.py       # OllamaBackend with persistent httpx.Client & auto-pull
-│       ├── cli.py              # Typer CLI application, status display & recovery menu
+│       ├── cli.py              # Typer CLI application, Step 0 healthcheck, status display & recovery menu
 │       ├── config.py           # Presets, GPU detection & CLI option validation (ResolvedConfig)
-│       ├── interactive.py      # Interactive Ata refinement loop, CPU/GPU strategies & section merger
+│       ├── context.py          # MeetingContext sidecar, glossary/hotwords & deterministic term replacement
+│       ├── healthcheck.py      # Step 0 option-aware preflight healthcheck (ffmpeg, yt-dlp, CUDA, Ollama)
+│       ├── interactive.py      # Scoped single-section refinement, full Ata re-generation & TUI launcher
 │       ├── pipeline.py         # End-to-end pipeline coordinator & isolated step handlers
 │       ├── prompts/            # Prompts subpackage
 │       │   ├── __init__.py     # Package re-exports
-│       │   ├── base.py         # PromptStrategy protocol, PromptManager & language utils
+│       │   ├── base.py         # PromptStrategy protocol, PromptManager, context injection & language utils
 │       │   ├── cleaners.py     # SRT timestamp cleaner, tag sanitizer & noise guard rails
 │       │   ├── cpu.py          # CpuPromptStrategy (compact rules for CPU models)
 │       │   ├── gpu.py          # GpuPromptStrategy (expressive guidelines for GPU models)
 │       │   └── custom.py       # CustomPromptStrategy (template substitution & fallback)
 │       ├── srt_search.py       # SRT block parser & rg -> grep -> Python timestamped search engine
 │       ├── summarize.py        # Summarization coordinator, section parsing & smart transcript chunking
-│       ├── transcribe.py       # faster-whisper BatchedInferencePipeline speech-to-text engine
-│       └── ui.py               # Modern Rich terminal presentation, progress spinners & Questionary recovery
+│       ├── transcribe.py       # faster-whisper BatchedInferencePipeline speech-to-text engine (+ hotwords)
+│       ├── tui.py              # Full-screen alternate-screen Textual TUI (ClerkRefineApp & modals)
+│       └── ui.py               # Modern Rich terminal presentation, healthcheck panel & Questionary recovery
 └── tests/
     ├── test_audio.py           # Tests for audio extraction, yt-dlp subtitles/audio & YouTube ID regex
     ├── test_backends.py        # Tests for OllamaBackend, /api/chat, tool-calling & backend factory
     ├── test_cli.py             # Tests for CLI flags, positional target, presets, -i & recovery loop
-    ├── test_interactive.py     # Tests for CPU/GPU interactive strategies, section merging & undo loop
+    ├── test_interactive.py     # Tests for scoped single-section refinement, full re-generation & SRT resolution
     ├── test_pipeline.py        # Integration tests for end-to-end pipeline & step execution
     ├── test_prompts.py         # Tests for prompt strategy generation, noise detection & custom templates
     ├── test_srt_search.py      # Tests for SRT block parsing, rg/grep/Python search & windowing
@@ -68,7 +73,7 @@ clerk/
 
 - **`src/clerk/audio.py`**: Manages `ffmpeg` verification and execution for audio normalization to 16kHz mono WAV, as well as `yt-dlp` YouTube audio extraction with title restriction.
 - **`src/clerk/cli.py`**: Entrypoint for the `clerk` CLI using Typer. Handles preset management (`cpu`, `fast`, `gpu`, `cuda`, `accurate`), option verification (CPU compute type checks), execution time formatting (`hh:mm:ss:mm`), custom prompt flags, interactive mode flags (`-i` / `--interactive`, `--srt`), and the interactive recovery loop.
-- **`src/clerk/interactive.py`**: Implements the interactive Ata/summary refinement session (`run_interactive_session`), CPU vs. GPU interactive strategies (`CpuInteractiveStrategy` and `GpuInteractiveStrategy`), companion `.srt` discovery (`resolve_companion_srt`), section-preserving Markdown patching (`merge_ata_sections`), slash commands (`/search`, `/show`, `/diff`, `/undo`, `/help`, `/exit`), and immediate persistence with an in-memory undo stack.
+- **`src/clerk/interactive.py`**: Implements scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation with context (`regenerate_ata_with_context`), companion `.srt` discovery (`resolve_companion_srt`), unified diff generation, and the Textual TUI session launcher (`run_interactive_session`).
 - **`src/clerk/pipeline.py`**: Orchestrates sequential or isolated pipeline steps: Audio extraction $\rightarrow$ Whisper STT transcription $\rightarrow$ Ollama LLM summarization $\rightarrow$ Output file creation.
 - **`src/clerk/prompts/`**: Encapsulates prompt strategy logic (`CpuPromptStrategy`, `GpuPromptStrategy`, `CustomPromptStrategy`), provides `clean_srt_for_prompt`, `clean_llm_output` (universal `<<<...>>>` tag stripper), and `is_meaningful_transcript` (noise/hallucination guard rail).
 - **`src/clerk/srt_search.py`**: Parses `.srt` subtitle files into line-indexed `SrtBlock` objects and executes fast case-insensitive line searches via `rg` (ripgrep), falling back to `grep` and Python `re`, returning merged `±1` neighbor `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).

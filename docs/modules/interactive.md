@@ -1,91 +1,133 @@
-# Modules: `src/clerk/interactive.py` & `src/clerk/srt_search.py`
+# Modules: `src/clerk/interactive.py`, `src/clerk/tui.py` & `src/clerk/srt_search.py`
 
 > **Experimental Feature**: Interactive Ata refinement is gated behind the `--experimental` CLI flag (`uv run clerk <target> --experimental -i` or `uv run clerk <file>_ata.md --experimental`).
 
-The `interactive` and `srt_search` modules power **Clerk v3.0's experimental interactive Ata refinement loop**. Because speech-to-text (`faster-whisper`) does not perform speaker diarization or know external project context, users can enter an interactive session (`--experimental -i` / `--experimental --interactive` or passing an existing `*_ata.md` target with `--experimental`) to supply participant names, assign action-item owners, query the `.srt` transcript for exact timestamped evidence, and refine sections safely.
+These modules power **Clerk v3.0's full-screen Textual TUI** and `.srt`-grounded refinement workflow. Instead of fragile free-form chat rewriting, interactive mode combines **100%-deterministic Python operations** (term find/replace and context persistence in [`context.py`](context.md)) with **scoped single-section LLM refinement** and **full re-summarization** using the same local Ollama backend.
+
+---
+
+## 🔄 Scoped Single-Section Refinement (`r`) Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant TUI as "ClerkRefineApp (tui.py)"
+    participant INT as "interactive.py"
+    participant SRT as "srt_search.py"
+    participant LLM as "OllamaBackend"
+
+    User->>TUI: Press "r" & select section + instruction
+    TUI->>TUI: Set _busy = True & launch @work(thread=True)
+    TUI->>INT: refine_single_section(section, instruction, current_ata, ...)
+    INT->>SRT: search_srt_file(srt_path, extract_search_keywords(instruction))
+    SRT-->>INT: Timestamped SrtMatchWindow excerpts
+    INT->>INT: build_section_refinement_prompt() (small vs GPU rules)
+    INT->>LLM: backend.generate(prompt)
+    LLM-->>INT: Updated bullet lines
+    INT->>INT: _parse_bullet_lines() & replace_ata_section()
+    INT-->>TUI: SectionRefinementResult
+    TUI->>User: Push DiffConfirmModal (Accept & Save / Discard)
+    User-->>TUI: Accept & Save
+    TUI->>TUI: Push UndoSnapshot & write updated .md
+```
 
 ---
 
 ## 🎯 Architectural Overview
 
-```mermaid
-sequenceDiagram
-    participant User as User (TUI)
-    participant Session as run_interactive_session()
-    participant Strategy as InteractiveStrategy (CPU / GPU)
-    participant SRT as srt_search.py (rg / grep / re)
-    participant Ollama as OllamaBackend (/api/chat)
+- **Context Sidecar & Term Fixes ([`src/clerk/context.py`](context.md))**:
+  - `apply_term_replacement()` supports `case_sensitive: bool = False`, `whole_word: bool = True`, and `use_regex: bool = False` across both `<stem>_ata.md` and the companion `.srt`.
+  - Saves a one-time `<srt_name>.orig` backup on the first SRT modification.
+  - When `ata_matches > 0 or srt_matches > 0` and `use_regex=False`, records `context.replacements[wrong] = right`, appends `right` to `context.glossary` if missing, and saves `<stem>_context.json`.
+  - See [`context.md`](context.md) for the full `MeetingContext` schema, merge rules, and `--consolidate` policy.
+- **Scoped Single-Section Refinement (`interactive.py:refine_single_section`)**:
+  - Extracts search keywords (`extract_search_keywords()`), queries the companion `.srt` (`search_srt_file()`), and builds a tightly scoped prompt (`build_section_refinement_prompt()`) containing `<<<MEETING_CONTEXT>>>`, `<<<CURRENT_SECTION>>>`, optional `<<<SRT_EXCERPTS>>>`, and `<<<INSTRUCTION>>>`.
+  - Adapts prompt instructions via `is_small_cpu_model(model_name, is_gpu)` (detects small CPU models when `is_gpu=False` and none of `llama3`, `qwen`, `gemma`, `gpu`, `cuda`, `4b`, `7b`, `8b`, `14b`, `32b` match).
+  - Parses bullet output (`_parse_bullet_lines()`) and stitches **only** the selected section back via `replace_ata_section()`, guaranteeing untouched sections cannot be dropped or altered.
+- **Full-Screen Textual TUI (`tui.py:ClerkRefineApp`)**:
+  - Requires a live interactive TTY (`sys.stdin.isatty() and sys.stdout.isatty()`); otherwise `run_interactive_session()` raises `RuntimeError`.
+  - Uses `CLERK_ANSI_THEME` (derived from Textual's `ansi-dark` with `ansi_magenta`/`ansi_cyan` accents and `ansi_default` screen background).
+  - Runs LLM calls (`refine_single_section`, `regenerate_ata_with_context`) in background worker threads (`@work(thread=True)`) protected by an instance `_busy` guard so concurrent mutations are blocked while an inference request is in flight.
+  - `UndoSnapshot` captures `(ata_text, srt_text, description, context_data)` so pressing `u` restores `.md`, `.srt` (if modified), and `<stem>_context.json` (if modified).
+  - `run_interactive_session()` guarantees `active_backend.cleanup()` runs in `finally:` on exit.
 
-    User->>Session: Instruction or Question (e.g. "Gabriel owns the DB migration")
-    Session->>Strategy: process_turn(user_message, current_ata, history, srt_path)
-    alt CpuInteractiveStrategy (1.2B CPU models)
-        Strategy->>SRT: search_srt_file(srt_path, extract_search_keywords(msg))
-        SRT-->>Strategy: Top SrtMatchWindow citations ([HH:MM:SS])
-        Strategy->>Ollama: chat(messages with CURRENT_ATA and SRT_EXCERPTS)
-    else GpuInteractiveStrategy (GPU models with tool-calling)
-        Strategy->>Ollama: chat(messages, tools=[SEARCH_SRT_TOOL])
-        opt Model invokes search_srt(query)
-            Ollama-->>Strategy: ToolCall(name="search_srt", arguments={"query": "..."})
-            Strategy->>SRT: search_srt_file(srt_path, query)
-            SRT-->>Strategy: Timestamped SrtMatchWindow excerpts
-            Strategy->>Ollama: chat(messages + tool response)
-        end
-    end
-    Ollama-->>Strategy: ChatResponse
-    Strategy->>Strategy: merge_ata_sections(current_ata, response)
-    Strategy-->>Session: InteractiveTurnResult(reply_text, updated_ata, srt_matches)
-    alt updated_ata is present
-        Session->>User: Render unified diff (+ / -) & prompt (Accept / Discard / Adjust)
-        opt User selects Accept
-            Session->>Session: Push current_ata to undo_stack & write updated_ata to disk
-        end
-    else Conversational answer
-        Session->>User: Render Rich response panel with SRT timestamp citations
-    end
-```
+---
+
+## 🔍 Companion `.srt` Discovery Order (`resolve_companion_srt`)
+
+When opening an existing `.md` summary with `--experimental` (or running `cli.py` post-pipeline without an explicit `--srt`), `resolve_companion_srt(summary_path, explicit_srt=None)` resolves the companion `.srt` in this exact order:
+
+| Priority | Source Checked | Notes |
+|---|---|---|
+| 1 | `explicit_srt` (`--srt`) | Returned immediately if provided and exists on disk. |
+| 2 | `<base_stem>_metadata.json` -> `output_files.transcript_path` | Strips `_ata` / `_resume` from `summary_path.stem` and checks the recorded transcript path if it exists. |
+| 3 | `<parent>/<base_stem>_transcript.srt` | Standard clerk transcript naming convention. |
+| 4 | `<parent>/<base_stem>.srt` | Bare stem fallback; if none exist, logs a warning and returns `None` (Ata-only mode). |
 
 ---
 
 ## 🔍 SRT Search Engine (`src/clerk/srt_search.py`)
 
-An `.srt` file stores sequence numbers, timestamps (`00:05:12,000 --> 00:05:18,400`), and spoken text on separate lines. `srt_search.py` combines line-oriented regex search tools with structured subtitle block windowing:
-
-1. **Line-Number Lookup (`find_matching_lines`)**:
-   - **Primary**: Runs `rg -n -i --no-heading` (ripgrep) when `rg` is available on `PATH`.
-   - **Fallback 1**: Uses `grep -n -i -E` when `rg` is not installed.
-   - **Fallback 2**: Falls back to pure Python `re.search` line-by-line if neither binary is available.
-2. **Block Windowing (`search_srt_file`)**:
-   - Maps matched 1-based line numbers back to parsed `SrtBlock` objects (`index`, `start_time`, `end_time`, `start_line`, `end_line`, `text`).
-   - Expands each hit by `±window` (default `±1` neighboring subtitle block) and merges overlapping ranges into `SrtMatchWindow` instances so sentences split across consecutive subtitles remain unbroken.
+1. **Keyword Extraction (`extract_search_keywords(user_message, max_keywords=8)`)**: Tokenizes words `>= 3` characters, drops Portuguese/English `STOPWORDS` (e.g. `que`, `sobre`, `adicione`, `falou`, `the`, `for`), and prioritizes capitalized/numeric tokens ahead of regular terms up to `max_keywords`.
+2. **Line-Number Lookup (`find_matching_lines(srt_path, pattern)`)**: Runs `rg -n -i --no-heading --color=never -e <pattern> <srt_path>`, falling back to `grep -n -i -E -e <pattern> <srt_path>`, and finally pure Python `re.search(..., re.IGNORECASE)`.
+3. **Block Parsing & Windowing (`parse_srt_blocks`, `search_srt_file`)**: Parses `.srt` blocks into line-indexed `SrtBlock` objects, expands each hit by `±window` neighboring blocks (`window=1`), merges overlapping/adjacent intervals, ranks windows by query term frequency, and returns up to `max_results=6` `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).
 
 ---
 
-## 🧠 CPU vs. GPU Interactive Strategy Pattern
+## 🪟 TUI Modal Screens (`src/clerk/tui.py`)
 
-Just like summarization prompts, interactive mode adapts to the capabilities of the underlying model:
+| Modal Class | Trigger Key | Result Type | Purpose |
+|---|---|---|---|
+| `FixTermModal` | `f` | `TermReplacementRequest \| None` | Deterministic Find & Replace across `.md` & `.srt` with **Match Case (`Aa`)**, **Whole Word (`\b`)**, and **Regex (`.*`)** checkboxes + live match preview. |
+| `ContextModal` | `c` | `MeetingContext \| None` | Edit `participants`, `background`, and `glossary`; persists immediately to `<stem>_context.json`. |
+| `RefineSectionModal` | `r` | `tuple[str, str] \| None` | Pick a single Ata/Video section and enter a refinement instruction. |
+| `DiffConfirmModal` | `r`, `R`, `d` | `bool` | Displays colored unified diff with Vim scrolling (`j`/`k`/`Ctrl+d`/`Ctrl+u`/`g`/`G`). Uses **Accept & Save / Discard** for LLM proposals or **Close** for session diff (`d`). |
+| `SearchSrtModal` | `s` / `/` | `None` | Interactive `rg` / `grep` / Python search over companion `.srt` with Vim-scrollable timestamped citations. |
+| `ConsolidateModal` | `C` | `bool` | Lists removable temp/backup files with sizes & total freed bytes before deleting them. |
 
-| Strategy | Target Models | Mechanism |
+---
+
+## ⌨️ TUI Keybindings
+
+| Key | Action | Works without `.srt`? |
 |---|---|---|
-| **`CpuInteractiveStrategy`** | `LiquidAI/lfm2.5-1.2b-instruct` & small CPU models | Avoids fragile JSON tool-calling schemas. Extracts entity/topic keywords in Python (`extract_search_keywords`), runs `search_srt_file()` upfront, and injects the top timestamped excerpts directly into a compact prompt. |
-| **`GpuInteractiveStrategy`** | `gemma4:e2b`, `llama3.1:8b`, `qwen`, etc. | Uses Ollama `/api/chat` with `SEARCH_SRT_TOOL` so the model can autonomously issue additional `search_srt` queries. Automatically falls back to `CpuInteractiveStrategy` if the selected Ollama model returns HTTP 400 (`ToolNotSupportedError`). |
-
----
-
-## 🛡️ Section-Safe Merging & Undo Stack
-
-- **`merge_ata_sections(current_ata, llm_output, is_video)`**: When the model outputs one or more modified `## <Section>` blocks (e.g. updating only `## Contexto` and `## Encaminhamentos`), only those sections are patched into `current_ata`. All untouched sections remain 100% unchanged, preventing small models from accidentally dropping bullets in other sections.
-- **Immediate Persistence & `/undo`**: Accepting a proposed diff immediately writes the updated Markdown to `<stem>_ata.md` on disk and pushes the prior state onto an in-memory `undo_stack`. Running `/undo` restores the previous state both in memory and on disk.
+| `j` / `k` / `Ctrl+d` / `Ctrl+u` / `g` / `G` | Vim-compatible scrolling (line, half-page, top/bottom) | Yes |
+| `f` | Deterministic Find & Replace with Match Case, Whole Word, and Regex toggles + live preview | Yes (updates `.md` & context) |
+| `c` | Edit participants, meeting background, and glossary | Yes |
+| `C` | Consolidate outputs — remove `.wav`, `.srt.orig`, `_context.json` after confirmation | Yes |
+| `r` | Scoped single-section LLM refinement with diff confirmation | Yes (uses section + context) |
+| `R` | Re-generate full Ata from `.srt` + updated context with diff confirmation | Requires `.srt` |
+| `s` / `/` | Search SRT transcript via `rg` / `grep` / Python | Requires `.srt` |
+| `d` | View unified diff of all changes since session start | Yes |
+| `u` | Undo last change (restores `.md`, `.srt`, and `_context.json` when applicable) | Yes |
+| `q` | Quit TUI and unload Ollama model (`cleanup()`) | Yes |
 
 ---
 
 ## 📖 Public API Reference
 
-| Symbol | Module | Description |
-|---|---|---|
-| `SrtBlock` | `clerk.srt_search` | Immutable dataclass representing a single SRT subtitle block and its line span. |
-| `SrtMatchWindow` | `clerk.srt_search` | Contiguous window of matched SRT blocks with `format_citation()`. |
-| `parse_srt_blocks(srt_content)` | `clerk.srt_search` | Parses raw SRT text into `list[SrtBlock]`. |
-| `search_srt_file(srt_path, query)` | `clerk.srt_search` | Searches `.srt` via `rg`/`grep`/Python and returns ranked `list[SrtMatchWindow]`. |
-| `merge_ata_sections(current_ata, llm_output, is_video)` | `clerk.interactive` | Patches modified `##` sections into `current_ata` while preserving untouched sections. |
-| `resolve_companion_srt(summary_path, explicit_srt)` | `clerk.interactive` | Resolves companion `.srt` from `--srt`, `<stem>_metadata.json`, or `<stem>_transcript.srt`. |
-| `run_interactive_session(...)` | `clerk.interactive` | Main TUI loop for interactive Ata refinement and SRT search. |
+### `src/clerk/interactive.py`
+
+| Symbol | Key Parameters | Return Type | Description |
+|---|---|---|---|
+| `SectionRefinementResult` | `section_name, updated_ata, changed, srt_matches=()` | `SectionRefinementResult` | Immutable result from `refine_single_section()`. |
+| `is_small_cpu_model` | `model_name: str, is_gpu: bool = False` | `bool` | Returns `True` for small CPU-tier LLM models lacking GPU-tier hints. |
+| `resolve_companion_srt` | `summary_path: Path, explicit_srt: Path \| None = None` | `Path \| None` | Discovers companion `.srt` via explicit flag, `_metadata.json`, or filename conventions. |
+| `replace_ata_section` | `current_ata, section_name, new_bullets, is_video=False` | `str` | Replaces only `section_name` while preserving all other sections. |
+| `build_section_refinement_prompt` | `section_name, current_bullets, instruction, *, language, context_block=None, srt_matches=None, is_small_model=False` | `str` | Builds scoped prompt with `<<<MEETING_CONTEXT>>>`, `<<<CURRENT_SECTION>>>`, `<<<SRT_EXCERPTS>>>`, and `<<<INSTRUCTION>>>`. |
+| `refine_single_section` | `section_name, instruction, current_ata, *, srt_path, context, backend, language="pt", is_video=False, is_gpu=False, llm_model=DEFAULT_LLM_MODEL` | `SectionRefinementResult` | Searches SRT, generates refined bullets for one section, and stitches back into Ata. |
+| `regenerate_ata_with_context` | `srt_path, context, *, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None` | `str` | Re-runs full `summarize_transcript()` using updated SRT and `MeetingContext`. |
+| `build_unified_diff` | `old_text: str, new_text: str, filename: str = "ata.md"` | `str` | Generates unified diff between current and proposed Ata versions. |
+| `run_interactive_session` | `summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None` | `None` | Merges context, verifies TTY, runs `ClerkRefineApp`, and cleans up backend. |
+
+### `src/clerk/srt_search.py`
+
+| Symbol | Key Parameters | Return Type | Description |
+|---|---|---|---|
+| `SrtBlock` | `index, start_time, end_time, start_line, end_line, text` | `SrtBlock` | Parsed subtitle block with 1-based file line bounds. |
+| `SrtMatchWindow` | `start_time, end_time, text, matched_indices` | `SrtMatchWindow` | Merged subtitle window with `format_citation()` (`[HH:MM:SS -> HH:MM:SS] text`). |
+| `parse_srt_blocks` | `srt_content: str` | `list[SrtBlock]` | Parses raw `.srt` text into `SrtBlock` objects. |
+| `find_matching_lines` | `srt_path: Path, pattern: str` | `set[int]` | Finds matching 1-based line numbers using `rg` $\rightarrow$ `grep` $\rightarrow$ Python `re`. |
+| `search_srt_file` | `srt_path: Path, query: str, *, window: int = 1, max_results: int = 6` | `list[SrtMatchWindow]` | Searches SRT and returns top-ranked merged context windows. |
+| `extract_search_keywords` | `user_message: str, max_keywords: int = 8` | `str` | Extracts prioritized search keywords while filtering `STOPWORDS`. |

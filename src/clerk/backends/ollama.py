@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -23,6 +25,20 @@ DEFAULT_OLLAMA_OPTIONS: dict[str, int | float] = {
     "top_p": 0.9,
     "repeat_penalty": 1.05,
 }
+
+
+def resolve_ollama_base_url(base_url: str | None = None) -> str:
+    """Resolves the Ollama server URL from explicit arg, OLLAMA_BASE_URL, OLLAMA_HOST, or default."""
+    raw = (
+        (base_url or "").strip()
+        or os.environ.get("OLLAMA_BASE_URL", "").strip()
+        or os.environ.get("OLLAMA_HOST", "").strip()
+    )
+    if not raw:
+        return DEFAULT_OLLAMA_BASE_URL
+    if not raw.startswith(("http://", "https://")):
+        raw = f"http://{raw}"
+    return raw.rstrip("/")
 
 
 def _parse_tool_calls(raw_calls: list[dict[str, Any]] | None) -> tuple[ToolCall, ...]:
@@ -64,7 +80,13 @@ class OllamaBackend:
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds)
+            host = (urlparse(self.base_url).hostname or "").lower()
+            is_loopback = host in {"127.0.0.1", "localhost", "::1"}
+            self._client = httpx.Client(
+                base_url=self.base_url,
+                timeout=self.timeout_seconds,
+                trust_env=not is_loopback,
+            )
         return self._client
 
     def _attempt_auto_pull(self, client: httpx.Client) -> None:

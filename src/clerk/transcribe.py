@@ -106,6 +106,7 @@ def transcribe_file(
     batch_size: int = DEFAULT_BATCH_SIZE,
     verbose: bool = False,
     log_progress: bool = True,
+    hotwords: str | None = None,
 ) -> tuple[str, str, dict]:
     if not audio_path.exists():
         logger.error("Audio file does not exist: %s", audio_path)
@@ -135,15 +136,27 @@ def transcribe_file(
     batched_model = BatchedInferencePipeline(model=model)
 
     whisper_language = None if (language and language.lower() == "auto") else language
+    clean_hotwords = hotwords.strip() if hotwords and hotwords.strip() else None
     try:
-        segments, info = batched_model.transcribe(
-            str(audio_path),
-            language=whisper_language,
-            vad_filter=True,
-            word_timestamps=False,
-            batch_size=batch_size,
-            log_progress=False,
-        )
+        if clean_hotwords:
+            segments, info = batched_model.transcribe(
+                str(audio_path),
+                language=whisper_language,
+                vad_filter=True,
+                word_timestamps=False,
+                batch_size=batch_size,
+                log_progress=False,
+                hotwords=clean_hotwords,
+            )
+        else:
+            segments, info = batched_model.transcribe(
+                str(audio_path),
+                language=whisper_language,
+                vad_filter=True,
+                word_timestamps=False,
+                batch_size=batch_size,
+                log_progress=False,
+            )
 
         from .ui import create_transcription_progress
 

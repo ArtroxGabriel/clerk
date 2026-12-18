@@ -15,6 +15,9 @@ wheels/
 *.run
 
 output/
+site/
+.cache/
+.zensical-i18n/
 .env
 .ai-jail
 

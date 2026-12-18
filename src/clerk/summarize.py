@@ -225,6 +225,7 @@ def _process_chunks(
     config: SummaryConfig,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> dict[str, list[str]]:
     """Generates and parses section items for each transcript chunk."""
     combined_sections: dict[str, list[str]] = {sec: [] for sec in config.sections}
@@ -236,6 +237,7 @@ def _process_chunks(
             transcript=chunk,
             language=lang_name,
             is_video=is_video,
+            meeting_context=meeting_context,
         )
         summary = backend.generate(prompt)
         if summary:
@@ -254,6 +256,7 @@ def _consolidate_sections(
     config: SummaryConfig,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> str:
     """Consolidates accumulated section items into structured markdown."""
     logger.info("Consolidating section summaries...")
@@ -271,6 +274,7 @@ def _consolidate_sections(
             category=sec,
             items=items_text,
             language=lang_name,
+            meeting_context=meeting_context,
         )
         content = backend.generate(prompt)
         normalized_content = normalize_markdown_bullets(content) if content else ""
@@ -305,13 +309,16 @@ def _review_consolidated_summary(
     lang_name: str,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> str:
     """Extracts phonetic entity replacement pairs via LLM and applies them across the draft."""
     logger.info("Reviewing consolidated summary for entity consistency...")
     if progress_callback:
         progress_callback(f"Reviewing entity consistency with {model_name}...")
     candidates = _extract_candidate_entities(f"{transcript}\n{draft}")
-    prompt = prompt_strategy.build_review_prompt(draft=candidates or draft, language=lang_name)
+    prompt = prompt_strategy.build_review_prompt(
+        draft=candidates or draft, language=lang_name, meeting_context=meeting_context
+    )
     mapping_output = backend.generate(prompt)
     if not mapping_output:
         return draft
@@ -347,6 +354,8 @@ def summarize_transcript(
     custom_consolidation_prompt: str | None = None,
     backend: LLMBackend | None = None,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
+    cleanup_backend: bool = True,
 ) -> str:
     """Generates structured summary for a transcript using an LLM backend."""
     cleaned_transcript = clean_srt_for_prompt(transcript)
@@ -381,6 +390,7 @@ def summarize_transcript(
                 transcript=cleaned_transcript,
                 language=lang_name,
                 is_video=is_video,
+                meeting_context=meeting_context,
             )
             content = active_backend.generate(prompt)
             if content:
@@ -395,13 +405,36 @@ def summarize_transcript(
         )
         chunks = split_transcript_smart(cleaned_transcript, max_words_per_chunk)
         combined_sections = _process_chunks(
-            chunks, prompt_strategy, active_backend, lang_name, is_video, config, model_name, progress_callback
+            chunks,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            is_video,
+            config,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
         draft = _consolidate_sections(
-            combined_sections, prompt_strategy, active_backend, lang_name, config, model_name, progress_callback
+            combined_sections,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            config,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
         return _review_consolidated_summary(
-            draft, cleaned_transcript, prompt_strategy, active_backend, lang_name, model_name, progress_callback
+            draft,
+            cleaned_transcript,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
     finally:
-        active_backend.cleanup()
+        if cleanup_backend:
+            active_backend.cleanup()
