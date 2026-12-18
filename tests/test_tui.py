@@ -192,6 +192,8 @@ def test_tui_regenerate_ata_and_accept_diff(tmp_path: Path) -> None:
     async def _run() -> None:
         async with app.run_test() as pilot:
             await pilot.press("R")
+            await pilot.pause()
+            await pilot.click("#confirm-regenerate-btn")
             await app.workers.wait_for_complete()
             await pilot.pause()
 
@@ -199,6 +201,37 @@ def test_tui_regenerate_ata_and_accept_diff(tmp_path: Path) -> None:
             await pilot.pause()
             assert "SERPRO" in ata.read_text(encoding="utf-8")
             assert len(app.undo_stack) == 1
+            await pilot.press("q")
+
+    asyncio.run(_run())
+
+
+def test_tui_regenerate_ata_cancel_skips_llm(tmp_path: Path) -> None:
+    ata = tmp_path / "sync_ata.md"
+    srt = tmp_path / "sync_transcript.srt"
+    ctx_path = tmp_path / "sync_context.json"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    srt.write_text(SAMPLE_SRT, encoding="utf-8")
+
+    backend = FakeBackend([SAMPLE_ATA.replace("CERPRO", "SERPRO")])
+    app = ClerkRefineApp(
+        summary_path=ata,
+        srt_path=srt,
+        context=MeetingContext(glossary=["SERPRO"]),
+        context_path=ctx_path,
+        backend=backend,
+    )
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.press("R")
+            await pilot.pause()
+            await pilot.click("#cancel-btn")
+            await pilot.pause()
+
+            assert backend.prompts == []
+            assert "CERPRO" in ata.read_text(encoding="utf-8")
+            assert len(app.undo_stack) == 0
             await pilot.press("q")
 
     asyncio.run(_run())

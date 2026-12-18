@@ -553,6 +553,60 @@ def _format_file_size(size_bytes: int) -> str:
     return f"{size_bytes / 1024:.1f} KB"
 
 
+class RegenerateConfirmModal(ModalScreen[bool]):
+    """Confirmation modal before launching a full LLM re-generation."""
+
+    DEFAULT_CSS = """
+    RegenerateConfirmModal {
+        align: center middle;
+    }
+    #regenerate-dialog {
+        width: 72;
+        height: auto;
+        border: round $warning;
+        background: $surface;
+        padding: 1 2;
+    }
+    .modal-buttons {
+        margin-top: 1;
+        height: auto;
+        align-horizontal: right;
+    }
+    .modal-buttons Button {
+        margin-left: 1;
+    }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, llm_model: str, srt_name: str, *, is_video: bool = False) -> None:
+        super().__init__()
+        self._llm_model = llm_model
+        self._srt_name = srt_name
+        self._is_video = is_video
+
+    def compose(self) -> ComposeResult:
+        doc_label = "summary" if self._is_video else "Ata"
+        with Vertical(id="regenerate-dialog"):
+            yield Label(f"[bold yellow]Re-generate Full {doc_label}[/bold yellow]")
+            yield Label(
+                f"Run full re-generation from [bold]{self._srt_name}[/bold] using [cyan]{self._llm_model}[/cyan] "
+                "with your current context and glossary?"
+            )
+            yield Label("[dim]You will review the unified diff before anything is saved.[/dim]")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Cancel", id="cancel-btn")
+                yield Button("Re-generate", variant="warning", id="confirm-regenerate-btn")
+
+    @on(Button.Pressed, "#confirm-regenerate-btn")
+    def _on_confirm(self) -> None:
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#cancel-btn")
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+
 class ConsolidateModal(ModalScreen[bool]):
     """Confirmation modal listing temporary/backup files to remove while keeping core deliverables."""
 
@@ -850,9 +904,19 @@ class ClerkRefineApp(App[None]):
         if not self.srt_path or not self.srt_path.exists():
             self._set_status("Cannot re-generate: no companion .srt transcript found.")
             return
-        self._busy = True
-        self._set_status(f"Re-generating full Ata with {self.llm_model}...")
-        self._run_regenerate_worker()
+
+        def _on_confirm(confirmed: bool | None) -> None:
+            if not confirmed:
+                self._set_status("Re-generation cancelled.")
+                return
+            self._busy = True
+            self._set_status(f"Re-generating full Ata with {self.llm_model}...")
+            self._run_regenerate_worker()
+
+        self.push_screen(
+            RegenerateConfirmModal(self.llm_model, self.srt_path.name, is_video=self.is_video),
+            _on_confirm,
+        )
 
     @work(thread=True)
     def _run_regenerate_worker(self) -> None:
