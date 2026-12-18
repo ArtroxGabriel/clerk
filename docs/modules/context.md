@@ -26,7 +26,7 @@ flowchart TD
 | Priority | Source | Input Format / Mechanism | Fields Populated |
 |---|---|---|---|
 | 1 | **Existing Sidecar** | `<stem>_context.json` in `output_dir` (loaded automatically via `load_meeting_context()`) | `participants`, `background`, `glossary`, `replacements` |
-| 2 | **`--context-file`** | `.json` (sidecar schema), `.md` (optional `## Participantes`/`Participants`, `## Contexto`/`Context`/`Background`, `## Glossário`/`Glossary` headings), or `.txt` (background text) | `participants`, `background`, `glossary`, `replacements` |
+| 2 | **`--context-file`** | `.json` (sidecar schema), `.md` (optional `## Participants`/`Participantes`, `## Context`/`Background`/`Contexto`, `## Glossary`/`Glossário` headings), or `.txt` (background text) | `participants`, `background`, `glossary`, `replacements` |
 | 3 | **`--context`** | Inline string from CLI | `background` |
 | 4 | **`--glossary`** | Comma/newline-separated string or path to `.txt`/`.md` file (ignores `#` comments and leading `-`/`*`/`•` bullets) | `glossary` |
 | 5 | **Preflight Prompt** | Optional interactive terminal prompt (`cli.py:_prompt_preflight_context`) when `-i` is enabled without CLI context | `participants`, `background`, `glossary` |

@@ -163,15 +163,15 @@ uv run clerk meeting.mp4 --glossary team_glossary.txt
 
 #### `--context-file` (`.md`, `.txt`, or `.json`)
 
-- **Markdown (`.md`)** — supports optional `## Participantes` / `## Participants`, `## Contexto` / `## Context`, and `## Glossário` / `## Glossary` headings:
+- **Markdown (`.md`)** — supports optional `## Participants` (or `## Participantes`), `## Context` / `## Background` (or `## Contexto`), and `## Glossary` (or `## Glossário`) headings:
   ```markdown
-  ## Participantes
+  ## Participants
   Ana Lima, Carlos Souza, Fernanda Costa
 
-  ## Contexto
-  Reunião semanal de alinhamento entre o time de backend e produto sobre a migração para Kubernetes.
+  ## Context
+  Weekly alignment meeting between the backend and product teams about the Kubernetes migration.
 
-  ## Glossário
+  ## Glossary
   Kubernetes, PostgreSQL, LGPD, SLA
   ```
 - **Plain text (`.txt`)** — loaded directly as meeting background/objective.
