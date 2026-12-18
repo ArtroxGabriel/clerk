@@ -1,5 +1,7 @@
 # Clerk - Local Meeting & Audio Pipeline
 
+**English** | [Português (BR)](README.pt-BR.md)
+
 A high-performance, privacy-focused Python CLI application that processes audio or video files (and YouTube URLs), transcribes them using `faster-whisper`, generates structured Portuguese meeting minutes (`Ata`) or video summaries using local LLMs via Ollama, and provides an interactive TUI session to refine the `Ata` with `.srt` transcript grounding.
 
 ---
@@ -18,9 +20,9 @@ graph TD
 ```
 
 0. **Step 0 · Preflight Healthcheck**: Verifies only the dependencies required by your chosen flags (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability & model status, and SRT search engine) before starting any heavy work (`--skip-healthcheck` to bypass).
-1. **Audio Extraction**: Converts input files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or YouTube URLs into normalized PCM 16-bit, 16kHz mono `.wav` audio via `ffmpeg` / `yt-dlp`.
+1. **Audio Extraction**: For YouTube URLs, first attempts a subtitle fast-path (`yt-dlp` `.srt` download, skipping Whisper unless `--force` or `--transcribe-only` is set); otherwise converts local media files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or downloaded YouTube audio into normalized PCM 16-bit, 16kHz mono `.wav` via `ffmpeg`.
 2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`), forwarding optional `--glossary` / `--context-file` terms as `hotwords`, and outputs a timestamped `.srt` subtitle file.
-3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce.
+3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce followed by Stage 3 phonetic entity reconciliation.
 4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and `rg`/`grep` SRT search.
 
 ---
@@ -73,6 +75,7 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--target` | `str` | *Required* | Local file path (`.mp4`, `.mp3`, `.srt`, `.md`) or YouTube URL (also accepted as positional argument) |
+| `--output-dir` | `path` | `output` | Output directory for generated `.srt`, `.md`, `_metadata.json`, and `_context.json` files |
 | `--preset`, `-p` | `str` | `cpu` | Configuration profile (`cpu`, `fast`, `gpu`, `cuda`, `accurate`) |
 | `--gpu` | `flag` | `False` | Shortcut for `--preset gpu` |
 | `--fast` | `flag` | `False` | Shortcut for `--preset fast` |
@@ -81,7 +84,7 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--srt` | `path` | `None` | *[Experimental: requires `--experimental`]* Explicit path to companion `.srt` file for interactive grounding |
 | `--context` | `str` | `None` | Inline meeting background/context injected into summarization prompts |
 | `--context-file` | `path` | `None` | Path to reusable meeting context file (`.json`, `.md`, or `.txt`) |
-| `--glossary` | `str` | `None` | Comma-separated domain terms/acronyms (or path to a `.txt` file) passed to Whisper `hotwords` and LLM spelling dictionary |
+| `--glossary` | `str` | `None` | Comma-separated domain terms/acronyms (or path to a `.txt`/`.md` file) passed to Whisper `hotwords` and LLM spelling dictionary |
 | `--skip-healthcheck` | `flag` | `False` | Skip Step 0 preflight dependency and service checks before starting the pipeline |
 | `--consolidate` | `flag` | `False` | Remove temporary/backup files (`_normalized.wav`, `.srt.orig`, `_context.json`) after finishing, keeping only `.md`, `_metadata.json`, and `.srt` |
 | `--transcribe-only` | `flag` | `False` | Execute only audio extraction and speech transcription steps |
@@ -90,11 +93,12 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--prompt-file` | `path` | `None` | Path to custom summary prompt template file |
 | `--consolidation-prompt` | `str` | `None` | Inline custom consolidation prompt template (supports `{category}`, `{items}`, `{language}`) |
 | `--consolidation-prompt-file` | `path` | `None` | Path to custom consolidation prompt template file |
-| `--whisper-batch-size` | `int` | `2` | Transcription batch size (Default: `2` on CPU, `4` on GPU) |
+| `--whisper-batch-size` | `int` | *(preset)* | Transcription batch size (Default: `2` on CPU, `4` on GPU) |
 | `--whisper-model` | `str` | *(preset)* | Whisper model size (`tiny`, `small`, `medium`, `large-v3`, `large-v3-turbo`) |
 | `--whisper-device` | `str` | *(preset)* | Compute device (`cpu` or `cuda`) |
 | `--whisper-compute-type` | `str` | *(preset)* | Quantization (`int8`, `float16`, `float32`, `default`) |
 | `--llm-model` | `str` | *(preset)* | Ollama model name |
+| `--language` | `str` | `pt` | Summary/transcription language (`pt`, `en`, `es`, etc., or `auto` for automatic speech detection) |
 | `--resume`, `-r` | `flag` | `False` | Reuse existing intermediate files (`.wav` / `.srt` / summary) |
 | `--force`, `-f` | `flag` | `False` | Force re-generation of all pipeline steps from scratch |
 | `--video` | `flag` | `False` | Enforce video summary prompt template (saves summary to `<stem>_resume.md`) |
@@ -130,7 +134,7 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 - **`R` · Re-generate**: Re-runs full summarization using the updated `<stem>_context.json` and corrected `.srt` (requires a companion `.srt`), with diff confirmation before overwriting.
 - **`s` / `/` · Search SRT**: Instant `rg` / `grep` search over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.
 - **`d` · Diff**: Inspect all changes made since the start of the session.
-- **`u` · Undo**: Revert the last change (restores both `.md` and `.srt` on disk when applicable).
+- **`u` · Undo**: Revert the last change (restores `.md`, `.srt`, and `_context.json` on disk when applicable).
 - **`q` · Quit**: Exit the TUI and unload the Ollama model from memory.
 
 ---
