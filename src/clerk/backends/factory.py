@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import os
-
 from .base import LLMBackend
-from .ollama import DEFAULT_LLM_MODEL, DEFAULT_OLLAMA_BASE_URL, DEFAULT_TIMEOUT_SECONDS, OllamaBackend
+from .ollama import (
+    DEFAULT_LLM_MODEL,
+    DEFAULT_TIMEOUT_SECONDS,
+    OllamaBackend,
+    resolve_ollama_base_url,
+)
 
 
 def get_backend(
@@ -23,7 +26,7 @@ def get_backend(
     """
     normalized_name = backend_name.strip().lower()
     if normalized_name == "ollama":
-        target_base_url = base_url or os.environ.get("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL)
+        target_base_url = resolve_ollama_base_url(base_url)
         return OllamaBackend(
             model_name=model_name,
             base_url=target_base_url,

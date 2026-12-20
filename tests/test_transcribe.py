@@ -304,3 +304,22 @@ def test_transcribe_triggers_preload_cuda_on_cuda(tmp_path: Path) -> None:
 
 
 
+
+
+
+def test_transcribe_passes_hotwords_when_provided(tmp_path: Path) -> None:
+    audio_path = tmp_path / "audio.wav"
+    audio_path.write_text("audio")
+    mock_segment = MagicMock(start=0.0, end=1.0, text="SERPRO")
+    mock_info = MagicMock(language="pt", language_probability=1.0, duration=1.0, duration_after_vad=1.0)
+    mock_model = MagicMock()
+    mock_batched = MagicMock()
+    mock_batched.transcribe.return_value = ([mock_segment], mock_info)
+
+    with (
+        patch("clerk.transcribe.WhisperModel", return_value=mock_model),
+        patch("clerk.transcribe.BatchedInferencePipeline", return_value=mock_batched),
+    ):
+        transcribe_file(audio_path, device="cpu", hotwords="SERPRO, LGPD")
+
+    assert mock_batched.transcribe.call_args.kwargs.get("hotwords") == "SERPRO, LGPD"

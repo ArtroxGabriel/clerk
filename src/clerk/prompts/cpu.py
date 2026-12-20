@@ -89,6 +89,6 @@ RULES:
 - Group names that share the same title or first name and have phonetically similar surnames or given names caused by speech-to-text errors (e.g., 'João Silv (1x)', 'João Silvo (1x)', 'João Silva (4x)', or low-frequency variants like 'Professora Mônica (1x)' / 'Professora Imônica (2x)' vs 'Professora Mônica (14x)').
 - For every phonetic variant, output one line in the exact format: `variant -> canonical_name` (without the `(Nx)` count).
 - Pick the highest-frequency or most complete standard name in the group as `canonical_name`.
-- Do NOT output identity mappings (`X -> X`), and do NOT merge genuinely distinct people (e.g. 'Professor Miguel' vs 'Professor Regis').
+- Do NOT output identity mappings (`X -> X`), never translate technical terms, never annotate unchanged entries with `(NONE)` or `(no correction needed)` (omit them completely), and do NOT merge genuinely distinct people (e.g. 'Professor Miguel' vs 'Professor Regis').
 - If no phonetic variations exist, output: NONE
 - Output ONLY the `variant -> canonical_name` lines.""".strip()

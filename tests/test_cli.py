@@ -8,8 +8,16 @@ import pytest
 from typer.testing import CliRunner
 
 from clerk.cli import app, format_time_hhmmssmm
+from clerk.healthcheck import HealthCheckItem, HealthCheckReport
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _stub_healthcheck_ok():
+    ok_report = HealthCheckReport(items=(HealthCheckItem("Preflight", True, "OK"),))
+    with patch("clerk.cli.run_healthcheck", return_value=ok_report):
+        yield
 
 
 def _clean_output(text: str) -> str:
@@ -664,3 +672,104 @@ def test_cli_nonexistent_srt_flag_fails(tmp_path: Path) -> None:
     result = runner.invoke(app, [str(summary_file), "--experimental", "--srt", str(tmp_path / "missing.srt")])
     assert result.exit_code == 1
     assert "SRT file does not exist" in result.output
+
+
+
+def test_cli_context_and_glossary_flags_forwarded_to_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    ctx_file = tmp_path / "team_context.md"
+    ctx_file.write_text("## Participantes\nJoão, Maria\n## Contexto\nProjeto SERPRO.\n", encoding="utf-8")
+    summary_file = tmp_path / "call_ata.md"
+    summary_file.write_text("## Contexto\n* Projeto SERPRO.\n", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {})) as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(
+            app,
+            [
+                str(audio_file),
+                "--context-file",
+                str(ctx_file),
+                "--context",
+                "Prazo em dezembro.",
+                "--glossary",
+                "SERPRO, LGPD",
+            ],
+        )
+
+    assert result.exit_code == 0
+    called_ctx = mock_run.call_args.kwargs.get("meeting_context")
+    assert called_ctx is not None
+    assert called_ctx.participants == ["João", "Maria"]
+    assert "Projeto SERPRO." in called_ctx.background
+    assert "Prazo em dezembro." in called_ctx.background
+    assert "SERPRO" in called_ctx.glossary
+    assert "LGPD" in called_ctx.glossary
+
+
+
+def test_cli_step0_healthcheck_failure_aborts_before_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    failed_report = HealthCheckReport(
+        items=(HealthCheckItem("Ollama Server", False, "Cannot connect to Ollama at http://127.0.0.1:11434"),)
+    )
+
+    with (
+        patch("clerk.cli.run_healthcheck", return_value=failed_report) as mock_hc,
+        patch("clerk.cli.run_pipeline") as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file)])
+
+    assert result.exit_code != 0
+    mock_hc.assert_called_once()
+    mock_run.assert_not_called()
+    assert "Preflight Healthcheck" in _clean_output(result.output)
+
+
+def test_cli_skip_healthcheck_bypasses_step0(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    summary_file = tmp_path / "call_ata.md"
+    summary_file.write_text("## Contexto\n* OK.\n", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_healthcheck") as mock_hc,
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {})) as mock_run,
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file), "--skip-healthcheck"])
+
+    assert result.exit_code == 0
+    mock_hc.assert_not_called()
+    mock_run.assert_called_once()
+
+
+
+def test_cli_consolidate_flag_removes_temp_files_after_pipeline(tmp_path: Path) -> None:
+    audio_file = tmp_path / "call.mp3"
+    audio_file.write_bytes(b"fake audio")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    summary_file = out_dir / "call_ata.md"
+    meta_file = out_dir / "call_metadata.json"
+    srt_file = out_dir / "call_transcript.srt"
+    wav_file = out_dir / "call_normalized.wav"
+    for f in (summary_file, meta_file, srt_file, wav_file):
+        f.write_text("ok", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.run_pipeline", return_value=(srt_file, summary_file, {})),
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, [str(audio_file), "--output-dir", str(out_dir), "--consolidate"])
+
+    assert result.exit_code == 0
+    assert not wav_file.exists()
+    assert summary_file.exists()
+    assert meta_file.exists()
+    assert srt_file.exists()

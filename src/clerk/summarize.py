@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from .backends import (
     DEFAULT_LLM_MODEL,
@@ -225,6 +227,7 @@ def _process_chunks(
     config: SummaryConfig,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> dict[str, list[str]]:
     """Generates and parses section items for each transcript chunk."""
     combined_sections: dict[str, list[str]] = {sec: [] for sec in config.sections}
@@ -236,6 +239,7 @@ def _process_chunks(
             transcript=chunk,
             language=lang_name,
             is_video=is_video,
+            meeting_context=meeting_context,
         )
         summary = backend.generate(prompt)
         if summary:
@@ -254,6 +258,7 @@ def _consolidate_sections(
     config: SummaryConfig,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> str:
     """Consolidates accumulated section items into structured markdown."""
     logger.info("Consolidating section summaries...")
@@ -271,6 +276,7 @@ def _consolidate_sections(
             category=sec,
             items=items_text,
             language=lang_name,
+            meeting_context=meeting_context,
         )
         content = backend.generate(prompt)
         normalized_content = normalize_markdown_bullets(content) if content else ""
@@ -279,22 +285,109 @@ def _consolidate_sections(
     return "\n\n".join(f"## {sec}\n{summaries[sec]}" for sec in config.sections).strip()
 
 
+_ENTITY_CANDIDATE_PATTERN = re.compile(
+    r"\b[A-ZÀ-Ý][A-Za-zÀ-ÿ]+(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ]+)*\b"
+)
+_NON_REPLACEMENT_CANONICALS = frozenset(
+    {
+        "none",
+        "n/a",
+        "na",
+        "no change",
+        "unchanged",
+        "no correction",
+        "no correction needed",
+        "no variant",
+        "no variant found",
+        "same",
+        "keep",
+        "nenhum",
+        "nenhuma",
+        "ninguem",
+    }
+)
+_MIN_ENTITY_SIMILARITY = 0.72
+_MIN_TOKEN_SIMILARITY = 0.65
+
+
+def _normalize_for_similarity(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return stripped.lower().strip()
+
+
+def _is_valid_entity_replacement(wrong: str, canonical: str) -> bool:
+    """Validates that an LLM-proposed Stage-3 replacement is a real phonetic variant."""
+    if not wrong or not canonical or len(wrong) < 3:
+        return False
+    if wrong.lower() == canonical.lower():
+        return False
+    # Only reconcile proper names, organizations, or acronyms (never pure lowercase words)
+    if not any(ch.isupper() for ch in wrong):
+        return False
+    # Reject LLM parenthetical meta-commentary or inline Markdown emphasis
+    if any(ch in canonical or ch in wrong for ch in ("(", ")", "*")):
+        return False
+    norm_wrong = _normalize_for_similarity(wrong)
+    norm_canonical = _normalize_for_similarity(canonical)
+    if not norm_wrong or not norm_canonical or norm_canonical in _NON_REPLACEMENT_CANONICALS:
+        return False
+    if max(len(norm_wrong), len(norm_canonical)) > 2 * min(len(norm_wrong), len(norm_canonical)):
+        return False
+    if SequenceMatcher(None, norm_wrong, norm_canonical).ratio() < _MIN_ENTITY_SIMILARITY:
+        return False
+    # For multi-word/hyphenated names, ensure differing tokens themselves are phonetically close
+    wrong_tokens = [t for t in re.split(r"[\s-]+", norm_wrong) if t]
+    canon_tokens = [t for t in re.split(r"[\s-]+", norm_canonical) if t]
+    if len(wrong_tokens) == len(canon_tokens) and len(wrong_tokens) > 1:
+        diff_pairs = [(w, c) for w, c in zip(wrong_tokens, canon_tokens, strict=True) if w != c]
+        if any(SequenceMatcher(None, w, c).ratio() < _MIN_TOKEN_SIMILARITY for w, c in diff_pairs):
+            return False
+    return True
+
+
 def _extract_candidate_entities(text: str) -> str:
-    """Extracts sorted unique mid-sentence capitalized names and titles with frequency counts."""
+    """Extracts sorted unique mid-sentence capitalized names and entities with frequency counts."""
     lines = [
         re.sub(r"^[*+-]\s*(?:\*\*[^*]+\*\*|\[[^\]]+\]:?|[A-ZÀ-Ý][a-zà-ÿ]+:)?\s*", "", line)
         for line in text.splitlines()
         if not line.startswith("#")
     ]
     body = "\n".join(lines)
-    matches = re.findall(
-        r"(?<!^)\b(?:[Pp]rofessor(?:a)?\s+[A-ZÀ-Ý][a-zà-ÿ]+|[Dd]r(?:a)?\.?\s+[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+)*|[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+)*)\b",
-        body,
-        re.MULTILINE,
-    )
-    counts: Counter[str] = Counter(m.strip() for m in matches if len(m.strip()) >= 4)
+    counts: Counter[str] = Counter()
+    for match in _ENTITY_CANDIDATE_PATTERN.finditer(body):
+        entity = match.group(0).strip()
+        if len(entity) < 4:
+            continue
+        if " " not in entity:
+            # Skip single capitalized words at line/sentence starts to avoid flooding REVIEW_PROMPT
+            prefix = body[: match.start()].rstrip(" \"'([{\u2014\u2013-")
+            if not prefix or prefix[-1] in "\n.!?:;":
+                continue
+        counts[entity] += 1
     sorted_items = sorted(counts.items(), key=lambda x: x[0].lower())
     return "\n".join(f"- {name} ({count}x)" for name, count in sorted_items)
+
+
+def _replace_entity_safely(text: str, wrong: str, canonical: str) -> str:
+    """Replaces wrong entity with canonical without doubling an already-present leading prefix."""
+    wrong_tokens = wrong.split()
+    canon_tokens = canonical.split()
+    if len(canon_tokens) > len(wrong_tokens):
+        trailing = " ".join(canon_tokens[-len(wrong_tokens) :])
+        if (
+            SequenceMatcher(
+                None,
+                _normalize_for_similarity(wrong),
+                _normalize_for_similarity(trailing),
+            ).ratio()
+            >= _MIN_TOKEN_SIMILARITY
+        ):
+            prefix_tokens = canon_tokens[: -len(wrong_tokens)]
+            prefix_pattern = r"\s+".join(re.escape(tok) for tok in prefix_tokens)
+            pattern = rf"(?:\b{prefix_pattern}\s+)?\b{re.escape(wrong)}\b"
+            return re.sub(pattern, canonical, text, flags=re.IGNORECASE)
+    return re.sub(rf"\b{re.escape(wrong)}\b", canonical, text, flags=re.IGNORECASE)
 
 
 def _review_consolidated_summary(
@@ -305,13 +398,16 @@ def _review_consolidated_summary(
     lang_name: str,
     model_name: str = DEFAULT_LLM_MODEL,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
 ) -> str:
     """Extracts phonetic entity replacement pairs via LLM and applies them across the draft."""
     logger.info("Reviewing consolidated summary for entity consistency...")
     if progress_callback:
         progress_callback(f"Reviewing entity consistency with {model_name}...")
     candidates = _extract_candidate_entities(f"{transcript}\n{draft}")
-    prompt = prompt_strategy.build_review_prompt(draft=candidates or draft, language=lang_name)
+    prompt = prompt_strategy.build_review_prompt(
+        draft=candidates or draft, language=lang_name, meeting_context=meeting_context
+    )
     mapping_output = backend.generate(prompt)
     if not mapping_output:
         return draft
@@ -323,14 +419,14 @@ def _review_consolidated_summary(
         if "->" not in line:
             continue
         lhs, canonical = (
-            re.sub(r"\s*\(\d+x\)$", "", part.strip(" `'\"")) for part in line.split("->", 1)
+            re.sub(r"\s*\(\d+x\)$", "", part.strip(" `'\"*_")) for part in line.split("->", 1)
         )
         if not canonical or canonical.upper() == "NONE":
             continue
         for wrong in re.split(r"\s*[,;/]\s*", lhs):
-            wrong_clean = re.sub(r"\s*\(\d+x\)$", "", wrong.strip(" `'\""))
-            if wrong_clean and wrong_clean.lower() != canonical.lower() and len(wrong_clean) >= 3:
-                updated = re.sub(rf"\b{re.escape(wrong_clean)}\b", canonical, updated, flags=re.IGNORECASE)
+            wrong_clean = re.sub(r"\s*\(\d+x\)$", "", wrong.strip(" `'\"*_"))
+            if _is_valid_entity_replacement(wrong_clean, canonical):
+                updated = _replace_entity_safely(updated, wrong_clean, canonical)
     return updated
 
 
@@ -347,6 +443,8 @@ def summarize_transcript(
     custom_consolidation_prompt: str | None = None,
     backend: LLMBackend | None = None,
     progress_callback: Callable[[str], None] | None = None,
+    meeting_context: str | None = None,
+    cleanup_backend: bool = True,
 ) -> str:
     """Generates structured summary for a transcript using an LLM backend."""
     cleaned_transcript = clean_srt_for_prompt(transcript)
@@ -381,6 +479,7 @@ def summarize_transcript(
                 transcript=cleaned_transcript,
                 language=lang_name,
                 is_video=is_video,
+                meeting_context=meeting_context,
             )
             content = active_backend.generate(prompt)
             if content:
@@ -395,13 +494,36 @@ def summarize_transcript(
         )
         chunks = split_transcript_smart(cleaned_transcript, max_words_per_chunk)
         combined_sections = _process_chunks(
-            chunks, prompt_strategy, active_backend, lang_name, is_video, config, model_name, progress_callback
+            chunks,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            is_video,
+            config,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
         draft = _consolidate_sections(
-            combined_sections, prompt_strategy, active_backend, lang_name, config, model_name, progress_callback
+            combined_sections,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            config,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
         return _review_consolidated_summary(
-            draft, cleaned_transcript, prompt_strategy, active_backend, lang_name, model_name, progress_callback
+            draft,
+            cleaned_transcript,
+            prompt_strategy,
+            active_backend,
+            lang_name,
+            model_name,
+            progress_callback,
+            meeting_context=meeting_context,
         )
     finally:
-        active_backend.cleanup()
+        if cleanup_backend:
+            active_backend.cleanup()

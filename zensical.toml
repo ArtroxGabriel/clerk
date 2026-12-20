@@ -1,0 +1,98 @@
+[project]
+site_name = "clerk Documentation"
+site_description = "Automated Audio Extraction, Speech-to-Text Transcription & Portuguese Summarization CLI"
+site_url = "https://artroxgabriel.github.io/clerk/"
+repo_url = "https://github.com/ArtroxGabriel/clerk"
+repo_name = "ArtroxGabriel/clerk"
+extra_css = ["stylesheets/rose-pine.css"]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Modules Overview" = "modules/index.md" },
+  { "Core Modules" = [
+    { "CLI Application & Config" = "modules/cli.md" },
+    { "Preflight Healthcheck" = "modules/healthcheck.md" },
+    { "Terminal UI" = "modules/ui.md" },
+    { "Context & Glossary" = "modules/context.md" },
+    { "Pipeline Coordinator" = "modules/pipeline.md" },
+    { "Audio Normalization" = "modules/audio.md" },
+    { "Speech-to-Text" = "modules/transcribe.md" },
+    { "Summarization & Entity Review" = "modules/summarize.md" },
+    { "LLM Backends" = "modules/backends.md" },
+    { "Prompts & Security" = "modules/prompts.md" },
+    { "Interactive Refinement & SRT Search" = "modules/interactive.md" },
+  ] },
+]
+
+[project.theme]
+features = [
+  "navigation.expand",
+  "navigation.sections",
+  "navigation.top",
+  "content.code.copy",
+  "content.code.annotate",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "material/weather-night"
+toggle.name = "Switch to Rosé Pine Moon (dark)"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "material/weather-sunny"
+toggle.name = "Switch to Rosé Pine Dawn (light)"
+
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.snippets]
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.pymdownx.details]
+
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.plugins.i18n]
+docs_structure = "suffix"
+fallback_to_default = true
+
+[[project.plugins.i18n.languages]]
+locale = "en"
+default = true
+name = "English"
+build = true
+
+[[project.plugins.i18n.languages]]
+locale = "pt"
+name = "Português (BR)"
+build = true
+site_description = "CLI automatizada para extração de áudio, transcrição Speech-to-Text e geração de resumos/atas em português"
+
+[project.plugins.i18n.languages.nav_translations]
+"Home" = "Início"
+"Modules Overview" = "Visão Geral dos Módulos"
+"Core Modules" = "Módulos Principais"
+"CLI Application & Config" = "Aplicação CLI e Configuração"
+"Preflight Healthcheck" = "Verificação Prévia (Healthcheck)"
+"Terminal UI" = "Interface de Terminal (UI)"
+"Context & Glossary" = "Contexto e Glossário"
+"Pipeline Coordinator" = "Coordenador do Pipeline"
+"Audio Normalization" = "Normalização de Áudio"
+"Speech-to-Text" = "Transcrição (Speech-to-Text)"
+"Summarization & Entity Review" = "Sumarização e Revisão de Entidades"
+"LLM Backends" = "Backends de LLM"
+"Prompts & Security" = "Prompts e Segurança"
+"Interactive Refinement & SRT Search" = "Refinamento Interativo e Busca SRT"

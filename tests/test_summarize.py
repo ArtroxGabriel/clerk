@@ -385,3 +385,138 @@ def test_summarize_multi_chunk_reports_progress_updates() -> None:
 
     assert any("chunk 1/" in u.lower() for u in updates)
     assert any("Contexto" in u for u in updates)
+
+
+def test_summarize_multi_chunk_passes_meeting_context_to_stage3_review() -> None:
+    long_transcript = "Professor João Silva apresentou o Kubernetes na reunião. " * 12
+    fake_backend = FakeLLMBackend("## Contexto\n- João Silva apresentou Kubernetes.")
+
+    summarize_transcript(
+        long_transcript,
+        max_words_per_chunk=25,
+        backend=fake_backend,
+        meeting_context="Participants: João Silva\nSpelling Dictionary: Kubernetes",
+    )
+
+    # Last prompt is Stage 3 entity review; it must include <<<MEETING_CONTEXT>>> before Extracted names:
+    review_prompt = fake_backend.generated_prompts[-1]
+    assert "<<<MEETING_CONTEXT>>>" in review_prompt
+    assert "João Silva" in review_prompt
+    assert review_prompt.index("<<<MEETING_CONTEXT>>>") < review_prompt.index("Extracted names:")
+
+
+def test_review_ignores_parenthetical_meta_commentary_and_non_phonetic_rewrites() -> None:
+    """Regression: non-Gemma models emit `(NONE)`/`(no correction needed)` or translations in Stage 3."""
+    long_transcript = "one two three\nfour five six"
+
+    class SequenceFakeBackend:
+        def __init__(self, responses: list[str]) -> None:
+            self.responses = list(responses)
+
+        def generate(self, prompt: str) -> str:
+            return self.responses.pop(0)
+
+        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
+            return ChatResponse(content=self.generate(str(messages)))
+
+        def cleanup(self) -> None:
+            pass
+
+    backend = SequenceFakeBackend(
+        [
+            "## Contexto\n- Para dados com ACID e trade-offs em B-tree no Elasticsearch com Kleppman.",
+            "## Contexto\n- Kafka e Ana usam Cloud Code.",
+            "- Para dados com ACID e trade-offs em B-tree no Elasticsearch com Kleppman, Kafka, Ana e Cloud Code.",
+            "\n".join(
+                [
+                    "Para -> Para (NONE)",
+                    "Dados -> Dados (no correction needed)",
+                    "Kafka -> Kafka (already present, no correction needed)",
+                    "Ana -> Ana (highest frequency)",
+                    "Elasticsearch -> Elasticsearch (no variant found)",
+                    "ACID -> Atomicity",
+                    "trade-offs -> Troca-offs",
+                    "B-tree -> B-Árvore",
+                    "Kleppman -> Kleppmann",
+                    "Cloud Code -> Claude Code",
+                ]
+            ),
+        ]
+    )
+
+    result = summarize_transcript(long_transcript, max_words_per_chunk=3, backend=backend)
+
+    # Garbage meta-commentary and non-phonetic translations must be rejected
+    assert "(NONE)" not in result
+    assert "(no correction needed)" not in result
+    assert "(already present" not in result
+    assert "(highest frequency)" not in result
+    assert "(no variant found)" not in result
+    assert "Atomicity" not in result
+    assert "Troca-offs" not in result
+    assert "B-Árvore" not in result
+    assert "ACID" in result
+    assert "trade-offs" in result
+    assert "B-tree" in result
+    # Valid phonetic spelling corrections must still be applied
+    assert "Kleppmann" in result
+    assert "Claude Code" in result
+
+
+def test_extract_candidate_entities_skips_sentence_starters() -> None:
+    """Sentence-initial common words after punctuation should not flood REVIEW_PROMPT."""
+    from clerk.summarize import _extract_candidate_entities
+
+    text = (
+        "When users click a button, Postgres responds. "
+        "However, DynamoDB also scales. "
+        "Para sistemas reais, Martin Kleppmann recomenda Redis."
+    )
+    candidates = _extract_candidate_entities(text)
+
+    assert "Postgres" in candidates
+    assert "DynamoDB" in candidates
+    assert "Martin Kleppmann" in candidates
+    assert "Redis" in candidates
+    assert "When" not in candidates
+    assert "However" not in candidates
+    assert "Para" not in candidates
+
+
+def test_review_avoids_prefix_doubling_and_markdown_leak() -> None:
+    """Regression: Stage-3 mappings must not double an existing title/first-name prefix or leak `**`."""
+    long_transcript = "one two three\nfour five six"
+
+    class SequenceFakeBackend:
+        def __init__(self, responses: list[str]) -> None:
+            self.responses = list(responses)
+
+        def generate(self, prompt: str) -> str:
+            return self.responses.pop(0)
+
+        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
+            return ChatResponse(content=self.generate(str(messages)))
+
+        def cleanup(self) -> None:
+            pass
+
+    backend = SequenceFakeBackend(
+        [
+            "## Contexto\n- **Martin Kleppman** escreveu o livro.",
+            "## Contexto\n- Dr. João Silv e João Silv participaram.",
+            "- **Martin Kleppman** citou Dr. João Silv e João Silv na apresentação.",
+            "\n".join(
+                [
+                    "Martin Kleppman -> **Martin Kleppmann**",
+                    "João Silv -> Dr. João Silva",
+                ]
+            ),
+        ]
+    )
+
+    result = summarize_transcript(long_transcript, max_words_per_chunk=3, backend=backend)
+
+    assert "Dr. Dr." not in result
+    assert "****" not in result
+    assert "**Martin Kleppmann**" in result
+    assert "Dr. João Silva" in result

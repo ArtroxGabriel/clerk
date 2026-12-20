@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from .audio import extract_audio
+from .context import MeetingContext, load_meeting_context, save_meeting_context
 from .prompts import clean_srt_for_prompt
 from .summarize import summarize_transcript
 from .transcribe import transcribe_file
@@ -97,6 +98,7 @@ def run_pipeline(
     custom_prompt: str | None = None,
     custom_consolidation_prompt: str | None = None,
     resume: bool = False,
+    meeting_context: MeetingContext | None = None,
 ) -> tuple[Path | None, Path | None, dict]:
     output_dir.mkdir(parents=True, exist_ok=True)
     stem = input_path.stem
@@ -107,6 +109,11 @@ def run_pipeline(
         summary_filename = f"{base_stem}_resume.md" if is_video else f"{base_stem}_ata.md"
         summary_path = output_dir / summary_filename
         metadata_path = output_dir / f"{base_stem}_metadata.json"
+        context_path = output_dir / f"{base_stem}_context.json"
+        effective_context = load_meeting_context(context_path).merge(meeting_context)
+        if not effective_context.is_empty():
+            save_meeting_context(context_path, effective_context)
+        context_block = effective_context.format_context_block()
 
         if input_path.suffix.lower() in (".srt", ".txt"):
             transcript_path = input_path
@@ -146,15 +153,18 @@ def run_pipeline(
         t0 = time.perf_counter()
         summary_label = "video summary" if is_video else "meeting minutes (Ata)"
         with step_spinner(f"Generating {summary_label} with {llm_model}...") as update_spinner:
-            summary = summarize_transcript(
-                transcript=plain_text_transcript,
-                model_name=llm_model,
-                language=effective_lang,
-                is_video=is_video,
-                custom_prompt=custom_prompt,
-                custom_consolidation_prompt=custom_consolidation_prompt,
-                progress_callback=update_spinner,
-            )
+            summarize_kwargs: dict = {
+                "transcript": plain_text_transcript,
+                "model_name": llm_model,
+                "language": effective_lang,
+                "is_video": is_video,
+                "custom_prompt": custom_prompt,
+                "custom_consolidation_prompt": custom_consolidation_prompt,
+                "progress_callback": update_spinner,
+            }
+            if context_block:
+                summarize_kwargs["meeting_context"] = context_block
+            summary = summarize_transcript(**summarize_kwargs)
 
         t_summarize = time.perf_counter() - t0
         t_total = time.perf_counter() - t_start
@@ -188,6 +198,12 @@ def run_pipeline(
     transcript_path = output_dir / f"{stem}_transcript.srt"
     summary_path = output_dir / summary_filename
     metadata_path = output_dir / f"{stem}_metadata.json"
+    context_path = output_dir / f"{stem}_context.json"
+    effective_context = load_meeting_context(context_path).merge(meeting_context)
+    if not effective_context.is_empty():
+        save_meeting_context(context_path, effective_context)
+    context_block = effective_context.format_context_block()
+    whisper_hotwords = effective_context.format_whisper_hotwords()
 
     if resume and summary_path.exists() and summary_path.stat().st_size > 0:
         logger.info("Summary already exists at %s. Re-run without --resume (-r) to regenerate.", summary_path)
@@ -224,14 +240,19 @@ def run_pipeline(
 
         logger.info("Starting transcription...")
         t0 = time.perf_counter()
+        transcribe_kwargs: dict = {
+            "model_name": whisper_model,
+            "device": whisper_device,
+            "compute_type": whisper_compute_type,
+            "language": language,
+            "batch_size": whisper_batch_size,
+            "verbose": verbose,
+        }
+        if whisper_hotwords:
+            transcribe_kwargs["hotwords"] = whisper_hotwords
         plain_text_transcript, srt_transcript, metadata = transcribe_file(
             normalized_audio,
-            model_name=whisper_model,
-            device=whisper_device,
-            compute_type=whisper_compute_type,
-            language=language,
-            batch_size=whisper_batch_size,
-            verbose=verbose,
+            **transcribe_kwargs,
         )
         t_transcribe = time.perf_counter() - t0
         print_step_complete(f"Transcription completed ({whisper_model})", t_transcribe)
@@ -294,15 +315,18 @@ def run_pipeline(
     t0 = time.perf_counter()
     summary_label = "video summary" if is_video else "meeting minutes (Ata)"
     with step_spinner(f"Generating {summary_label} with {llm_model}...") as update_spinner:
-        summary = summarize_transcript(
-            transcript=plain_text_transcript,
-            model_name=llm_model,
-            language=effective_lang,
-            is_video=is_video,
-            custom_prompt=custom_prompt,
-            custom_consolidation_prompt=custom_consolidation_prompt,
-            progress_callback=update_spinner,
-        )
+        summarize_kwargs = {
+            "transcript": plain_text_transcript,
+            "model_name": llm_model,
+            "language": effective_lang,
+            "is_video": is_video,
+            "custom_prompt": custom_prompt,
+            "custom_consolidation_prompt": custom_consolidation_prompt,
+            "progress_callback": update_spinner,
+        }
+        if context_block:
+            summarize_kwargs["meeting_context"] = context_block
+        summary = summarize_transcript(**summarize_kwargs)
 
     t_summarize = time.perf_counter() - t0
     t_total = time.perf_counter() - t_start
