@@ -1,0 +1,107 @@
+1
+00:00:00,000 --> 00:00:16,850
+O CDF pode entrar e fica à vontade, isso aqui é o dicionário do programador do Código Fonte TV. Onde a cada vídeo explicamos um novo termo, uma tecnologia, ou até mesmo uma simples palavrinha utilizada por todos nós neste incrível mundo da programação. Git.
+
+2
+00:00:17,740 --> 00:00:45,890
+Contextualizando, o Git está ligado à área de desenvolvimento e ele veio para facilitar as nossas vidas. Quer saber como? Você já teve que editar um arquivo e subi-lo via FTP? E quando terminou descobriu que pouco tempo depois uma outra pessoa tinha subido esse mesmo arquivo sobrescrevendo suas alterações? Seus problemas se acabaram. Conheça o Git. O Git, por definição, é um sistema de controle de versão distribuído. Ele foi criado por Linus Torvalds, que é mais conhecido por outra criação sua.
+
+3
+00:00:45,890 --> 00:01:12,540
+nada mais nada menos do que o Linux. Linux decidiu desenvolver o Git após ter ficado insatisfeito com a mudança de licença de utilização do Bitkeeper, que era o sistema de controle de versão utilizado por ele e pela equipe que desenvolvia o Linux. Como na época não existia nada similar, ele resolveu criar a sua própria versão de um sistema para controlar as alterações do projeto Linux. Foi então que nasceu o Git. Como um bom sistema de controle de versão...
+
+4
+00:01:12,540 --> 00:01:26,220
+O Git registra as mudanças que ocorrem no código-fonte de um projeto, permitindo que os arquivos possam ser alterados de forma simultânea por inúmeras pessoas, sem precisar se preocupar que essas alterações sejam sobrescritas umas pelas outras.
+
+5
+00:01:26,220 --> 00:01:46,980
+Ah, e caso haja algum problema em uma alteração do código-fonte, de forma fácil e rápida pode-se restaurar a versão anterior. Uma tecnologia como essa é essencial para equipes trabalhando em um mesmo projeto e foi um divisor de águas para a comunidade open source, simplificando o controle de alterações realizadas por inúmeras pessoas em um mesmo projeto.
+
+6
+00:01:46,980 --> 00:02:13,790
+Como citamos antes, o Git é um sistema de controle de versão distribuído. E essa parte do distribuído é o que faz dele tão especial em relação às outras opções de sistemas similares. Isso mesmo. O Git não é o único sistema para controlar versões. Existem diversos outros que, em um passado recente, eram muito famosos, como o SVN e o CSV. Ambos possuem uma arquitetura centralizada. Ou seja, possuem um repositório central.
+
+7
+00:02:13,790 --> 00:02:29,540
+Uma das grandes desvantagens desse tipo de arquitetura é a baixa performance, caso tenham muitas equipes e projetos no mesmo repositório, e a necessidade de estar sempre online para realizar as operações, como criar as ramificações. Na arquitetura descentralizada adotada pelo Git,
+
+8
+00:02:29,540 --> 00:02:51,170
+não existe um repositório oficial, embora isso possa ser feito. Sendo assim, em cada repositório, incluindo o da máquina de cada contribuidor, vai existir uma cópia completa e funcional, permitindo a utilização das operações do Git mesmo offline. Também vale citar que existem outros sistemas semelhantes ao Git, como o Mercurial e o Bazaar. Porém, eles não são muito populares.
+
+9
+00:02:51,170 --> 00:03:20,500
+É fato que quase todos os projetos são realizados em equipes que geralmente trabalham em paralelo. Nesse caso, um sistema de controle de versão como o Git é essencial para garantir que não hajam conflitos entre as alterações realizadas. E não só isso. Como os projetos costumam estar em constante evolução, é comum ocorrer alterações que possam causar problemas no funcionamento deles. Nesse caso, o Git permite que tais alterações sejam revertidas de maneira simples e rápida, como a gente já falou. Voltando à versão antiga do projeto.
+
+10
+00:03:20,500 --> 00:03:43,470
+além do conceito de branch, que permite criar ramificações independentes, utilizando o mesmo código-fonte de base para depois mesclar as ramificações na ramificação principal. Uma ferramenta poderosa na criação de funcionalidades em paralelo. Atualmente, o Git é tão amplamente utilizado que ter conhecimento nele se tornou quase que obrigatório para qualquer oportunidade de emprego envolvendo a área de desenvolvimento.
+
+11
+00:03:44,560 --> 00:04:10,510
+O dicionário do programador é uma parceria com a HostGator. Por isso, não perca tempo. Acesse aí, hostgator.com.br. Ou melhor ainda, acesse o nosso link ou cupom especial que estão aqui na descrição desse vídeo e garanta 50% de desconto no seu plano. Para falta de site, HostGator. Ah, e tem mais um recado. A HostGator está com vagas abertas. Se você está buscando uma oportunidade, acessa o link que também está aqui na descrição.
+
+12
+00:04:11,660 --> 00:04:25,010
+Então já falamos o quanto ele é famoso e também explicamos o porquê dessa fama. Mas você deve estar aí se perguntando como esse tal de Git trabalha. Bem, de modo simplificado, o Git trabalha com uma arquitetura em branch, ou ramificações.
+
+13
+00:04:25,010 --> 00:04:54,290
+Cada novo commit, ou seja, alteração do código, cria um novo ponto na ramificação atual, uma branch. E quando se cria uma nova branch? Geralmente, quando se trabalha em uma nova funcionalidade, se cria uma nova ramificação, baseada em uma outra já existente. E os commits realizados nessa nova ramificação não existirão na ramificação original. Os arquivos geralmente ficam em um repositório remoto, que é clonado pelos contribuidores do projeto, ficando cada um com um clone local para ser alterado e enviado.
+
+14
+00:04:54,290 --> 00:05:14,320
+novamente para o repositório remoto. Acho que cabe aqui uma exemplificação de um fluxo de contribuição para um projeto utilizando o Git. O primeiro passo para obtermos o código-fonte do projeto é cloná-lo em nossas máquinas para que seus arquivos estarem disponíveis localmente. Ao criarmos uma branch, estamos criando uma nova ramificação totalmente independente.
+
+15
+00:05:14,320 --> 00:05:38,720
+não podemos alterar os arquivos do projeto sem interferir nos originais. Sem contar que criar uma branch ao se trabalhar em uma nova funcionalidade é uma boa prática. Conforme fomos criando e alterando os arquivos, vamos dividindo essas alterações em commit. É importante que a descrição do commit seja objetiva, pois ela vai ficar salva no histórico das alterações. Uma vez que nossa funcionalidade esteja totalmente finalizada...
+
+16
+00:05:38,720 --> 00:05:48,690
+Vamos enviar nossa branch, que contém as nossas alterações, de volta para o repositório remoto. Assim, ela ficará disponível para os demais contribuidores do projeto.
+
+17
+00:05:48,690 --> 00:06:16,050
+poderem ver e alterar. Para mesclar as modificações de sua branch com os arquivos originais do projeto da branch principal, a master, você pode utilizar o merge. Após o merge ser feito, é necessário dar um commit e um push para enviar a master mesclada para o repositório remoto e deixar tudo disponível para os demais contribuidores. Existe também o pull request, que geralmente tem a ver com contribuição em projetos open source. Basicamente, o pull request é quando você pede...
+
+18
+00:06:16,050 --> 00:06:38,350
+para o dono do repositório que suas modificações sejam incluídas nele. Não poderíamos falar de Git sem listar alguns dos seus comandos mais utilizados por quem trabalha diariamente com esse sistema de versionamento tão poderoso. Então, vamos começar com o init, que serve para inicializar um repositório vazio ou reinicializa um já existente. Temos o clone, utilizado para clonar o repositório.
+
+19
+00:06:38,350 --> 00:07:05,280
+que nesse comando está clonando o nosso projeto lá do jogo da velha. O próximo comando é o add, que serve para adicionar um arquivo para o stage area. Os arquivos na stage area serão vinculados ao próximo commit. O tão falado comando commit, que serve para mover os arquivos da stage area para o repositório local. Basicamente, você dá um nome e uma descrição para o conjunto das suas alterações. Nosso próximo comando é o pull.
+
+20
+00:07:05,280 --> 00:07:25,170
+utilizado para buscar e trazer mudanças do repositório remoto para o seu repositório local, ou seja, unir o conteúdo dos arquivos alterados. Em alguns casos, pode ser necessária uma intervenção humana para unir o conteúdo desses arquivos. O comando seguinte é o push, utilizado para enviar o arquivo do seu repositório local.
+
+21
+00:07:25,170 --> 00:07:50,340
+para o repositório remoto. Passamos agora para o comando merge, que serve para mesclar comets, branches, na branch atual. E por último, mas não menos utilizado, o comando log, que serve para ver o histórico de comets ou um específico. Depois desses lindos comandos, vamos sanar outra dúvida que para as mentes quando se fala no tema do dicionário de hoje. Quem é esse tal de GitHub? Muita gente confunde Git com GitHub.
+
+22
+00:07:50,340 --> 00:08:07,700
+O Git é o sistema de versionamento, enquanto o GitHub é uma plataforma para a criação de repositórios Git. Em outras palavras, o GitHub permite que você crie um repositório Git remoto, possibilitando que outras pessoas possam clonar esse repositório localmente, realizar alterações e enviar essas alterações de volta.
+
+23
+00:08:07,700 --> 00:08:20,420
+para o repositório remoto. Acho que atualmente a gente pode até falar que ele também é uma grande rede social onde os desenvolvedores conseguem debater sobre os projetos. Existem também outros sistemas que permitem hospedar repositórios Git.
+
+24
+00:08:20,420 --> 00:08:44,400
+como o GitLab e o BitBucket. Utilizar um sistema de hospedagem de código como o GitHub, o GitLab ou o BitBucket é uma forma mais rápida e simples de criar um repositório Git e começar a desenvolver projetos incríveis em equipe. Por sinal, fizemos um mão no código desenvolvendo um jogo da velha em JavaScript e colocamos lá no nosso GitHub. Fique à vontade aí para contribuir. O link está aqui na descrição.
+
+25
+00:08:44,400 --> 00:09:15,250
+O Git se mostrou uma ferramenta indispensável não só para desenvolvimento de software, mas também em qualquer outra atividade que envolva colaboração na internet. E é inegável sua contribuição, especialmente para a comunidade open source. A evolução da tecnologia se deve em grande parte da contribuição mútua das pessoas. Os maiores projetos, entre eles linguagens e frameworks, são open source e graças às suas comunidades e contribuições, a tecnologia evolui cada dia mais. O Git tem um papel importante nesse ciclo de melhorias, ajudando...
+
+26
+00:09:15,250 --> 00:09:27,550
+que todas essas contribuições possam ser feitas de forma eficiente. Esperamos que esse vídeo tenha ajudado a dar os primeiros passos para os que não conheciam e reforçado o conhecimento para os que já trabalham com ele. E aí, você gostou?
+
+27
+00:09:27,550 --> 00:09:53,810
+Assista então outros episódios aqui na nossa playlist ou também aqui na descrição desse vídeo. Aproveita que o vídeo está terminando, clica aí no curtir e comenta o que você achou. Compartilhe esse episódio com seus amigos programadores. Não deixe de se inscrever aqui no canal e vire um CDF você também. E ainda tem o nosso Instagram, o arroba Código Fonte TV. Siga a gente por lá, conheça um pouco mais aí dos bastidores do canal e os conteúdos exclusivos que estamos criando por lá. Até mais. Tchau, tchau.
