@@ -7,7 +7,7 @@ A lightweight, repeatable hybrid evaluation suite to quantify whether changes to
 | Case ID | Scenario | Language | Mode | What It Tests |
 |---|---|---|---|---|
 | `01_en_tech_multichunk` | 17m English System Design video (`v3yiCJl77U8`) | `en` -> `pt` | `video` | Multi-chunk Stage 1 + Stage 2 consolidation, high factual density, numbers, phonetic entity reconciliation |
-| `03_short_single_chunk` | Short PT-BR tech video (2–5m, template ready) | `pt` -> `pt` | `video` | Single-chunk Stage 1 summarization and PT-BR STT accuracy |
+| `03_short_single_chunk` | 10m PT-BR `Git // Dicionário do Programador` (`za5KWZ5pRag`, 1,690 words) | `pt` -> `pt` | `video` | Single-chunk Stage 1 summarization and PT-BR STT accuracy |
 | `04_negative_noise` | 20s synthetic silence/noise WAV | `pt` | `video` | Guard-rail rejection (`is_meaningful_transcript`), ensuring zero hallucinated summaries |
 
 *(Case `02_pt_meeting_ata` is reserved for a future non-NDA / synthetic PT-BR meeting recording.)*
@@ -43,12 +43,12 @@ uv run clerk --gpu --video --summarize-only --language pt --force \
   benchmarks/cases/01_en_tech_multichunk/reference.srt
 ```
 
-For Case 04 (negative noise), generate the deterministic 20s noise clip first:
+For Case 04 (negative noise), generate the deterministic 20s noise clip first. Use `|| true` if chaining with `evaluate.py`, since Whisper/VAD is expected to abort cleanly with `empty transcript`:
 ```bash
 bash benchmarks/cases/04_negative_noise/generate_audio.sh
 uv run clerk --gpu --video --language pt --force \
   --output-dir benchmarks/runs/04_gemma4_e2b \
-  benchmarks/cases/04_negative_noise/input.wav
+  benchmarks/cases/04_negative_noise/input.wav || true
 ```
 
 ### 2. Evaluate the run and log to `results.jsonl`

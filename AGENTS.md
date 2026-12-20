@@ -26,6 +26,11 @@
 clerk/
 ├── .github/workflows/ci.yml    # GitHub Actions CI quality gate (Ruff, Pyrefly, Pytest >=85% cov)
 ├── AGENTS.md                   # Canonical AI agent instructions, project overview & rules
+├── benchmarks/                 # Hybrid STT + summarization quality benchmark suite
+│   ├── README.md               # Benchmark workflow, metrics & golden-case guide
+│   ├── evaluate.py             # Deterministic scorer (WER, terms, structure, facts), scorecard & JSONL ledger
+│   ├── results.jsonl           # Append-only cross-commit benchmark ledger (tracked via --report)
+│   └── cases/                  # Golden reference cases (01 multi-chunk EN->PT, 03 single-chunk PT, 04 negative noise)
 ├── docker-compose.yaml         # Local Ollama service & CPU default model auto-pull
 ├── docker-compose.gpu.yaml     # NVIDIA GPU override for Ollama service & GPU model auto-pull
 ├── pyproject.toml              # Project configuration, dependencies, CLI entrypoint & scripts
@@ -59,6 +64,7 @@ clerk/
 └── tests/
     ├── test_audio.py           # Tests for audio extraction, yt-dlp subtitles/audio & YouTube ID regex
     ├── test_backends.py        # Tests for OllamaBackend, /api/chat, tool-calling & backend factory
+    ├── test_benchmark_eval.py  # Tests for benchmark WER, term recall, structural checks & report ledger
     ├── test_cli.py             # Tests for CLI flags, positional target, presets, -i & recovery loop
     ├── test_interactive.py     # Tests for scoped single-section refinement, full re-generation & SRT resolution
     ├── test_pipeline.py        # Integration tests for end-to-end pipeline & step execution
@@ -91,7 +97,17 @@ Always use the registered `uv` environment runners:
 - **Run Tests**: `uv run clerk-test` (Custom runner script ensuring environment sync; do NOT guess standard pytest).
 - **Type Checking**: `uv run pyrefly check` (Pyrefly is our static type checker and LSP).
 - **Linting / Formatting**: `uv run ruff check`
+- **Benchmark Evaluation**: `uv run python benchmarks/evaluate.py --case benchmarks/cases/<case_id> --run-dir <run_dir>` (generates `scorecard.md`; add `--verdict <accept|minor_edit|reject> --hallucinations <N> --record` to log to `benchmarks/results.jsonl`, and `--report` to inspect cross-commit metrics and rejection rate).
 - **Git Branching Rule**: Always create and switch to a new Git branch (`git checkout -b <branch>`) before implementing features, fixes, or code changes; never commit directly on `main`.
+
+### 📊 Quality Benchmark Suite (`benchmarks/`)
+
+- **Purpose**: Quantify whether changes to Whisper settings, VAD, hotwords, chunking, prompts, or Ollama models improve or degrade output quality (WER, domain term recall, structural validity, factual recall, hallucinations, and human rejection rate).
+- **Golden Cases**:
+  - `01_en_tech_multichunk`: ~17m English System Design video (`v3yiCJl77U8`, 3,444 words) → PT-BR summary; tests multi-chunk Stage 1 + Stage 2 consolidation and entity reconciliation.
+  - `03_short_single_chunk`: ~10m PT-BR `Git // Dicionário do Programador` (`za5KWZ5pRag`, 1,690 words) → PT-BR summary; tests single-chunk Stage 1 summarization and PT-BR STT quirks.
+  - `04_negative_noise`: 20s deterministic silence + low pink-noise WAV (`generate_audio.sh`); tests guard-rail rejection (`expects_rejection: true`). When chaining `clerk` with `evaluate.py` on Case 04, use `|| true` because Whisper/VAD is expected to abort with `empty transcript`.
+- **Hybrid Scoring**: `benchmarks/evaluate.py` runs deterministic checks offline and emits `<run_dir>/scorecard.md` with an atomic fact checklist and copy-pasteable Judge Prompt for manual or subagent semantic review. See [benchmarks/README.md](benchmarks/README.md) for full usage.
 
 ### 🏗️ Architecture & Operation
 
