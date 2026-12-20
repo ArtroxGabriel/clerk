@@ -325,8 +325,8 @@ def _is_valid_entity_replacement(wrong: str, canonical: str) -> bool:
     # Only reconcile proper names, organizations, or acronyms (never pure lowercase words)
     if not any(ch.isupper() for ch in wrong):
         return False
-    # Reject LLM parenthetical meta-commentary such as "(NONE)" or "(no correction needed)"
-    if any(ch in canonical or ch in wrong for ch in ("(", ")")):
+    # Reject LLM parenthetical meta-commentary or inline Markdown emphasis
+    if any(ch in canonical or ch in wrong for ch in ("(", ")", "*")):
         return False
     norm_wrong = _normalize_for_similarity(wrong)
     norm_canonical = _normalize_for_similarity(canonical)
@@ -369,6 +369,27 @@ def _extract_candidate_entities(text: str) -> str:
     return "\n".join(f"- {name} ({count}x)" for name, count in sorted_items)
 
 
+def _replace_entity_safely(text: str, wrong: str, canonical: str) -> str:
+    """Replaces wrong entity with canonical without doubling an already-present leading prefix."""
+    wrong_tokens = wrong.split()
+    canon_tokens = canonical.split()
+    if len(canon_tokens) > len(wrong_tokens):
+        trailing = " ".join(canon_tokens[-len(wrong_tokens) :])
+        if (
+            SequenceMatcher(
+                None,
+                _normalize_for_similarity(wrong),
+                _normalize_for_similarity(trailing),
+            ).ratio()
+            >= _MIN_TOKEN_SIMILARITY
+        ):
+            prefix_tokens = canon_tokens[: -len(wrong_tokens)]
+            prefix_pattern = r"\s+".join(re.escape(tok) for tok in prefix_tokens)
+            pattern = rf"(?:\b{prefix_pattern}\s+)?\b{re.escape(wrong)}\b"
+            return re.sub(pattern, canonical, text, flags=re.IGNORECASE)
+    return re.sub(rf"\b{re.escape(wrong)}\b", canonical, text, flags=re.IGNORECASE)
+
+
 def _review_consolidated_summary(
     draft: str,
     transcript: str,
@@ -398,14 +419,14 @@ def _review_consolidated_summary(
         if "->" not in line:
             continue
         lhs, canonical = (
-            re.sub(r"\s*\(\d+x\)$", "", part.strip(" `'\"")) for part in line.split("->", 1)
+            re.sub(r"\s*\(\d+x\)$", "", part.strip(" `'\"*_")) for part in line.split("->", 1)
         )
         if not canonical or canonical.upper() == "NONE":
             continue
         for wrong in re.split(r"\s*[,;/]\s*", lhs):
-            wrong_clean = re.sub(r"\s*\(\d+x\)$", "", wrong.strip(" `'\""))
+            wrong_clean = re.sub(r"\s*\(\d+x\)$", "", wrong.strip(" `'\"*_"))
             if _is_valid_entity_replacement(wrong_clean, canonical):
-                updated = re.sub(rf"\b{re.escape(wrong_clean)}\b", canonical, updated, flags=re.IGNORECASE)
+                updated = _replace_entity_safely(updated, wrong_clean, canonical)
     return updated
 
 

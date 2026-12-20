@@ -481,3 +481,42 @@ def test_extract_candidate_entities_skips_sentence_starters() -> None:
     assert "When" not in candidates
     assert "However" not in candidates
     assert "Para" not in candidates
+
+
+def test_review_avoids_prefix_doubling_and_markdown_leak() -> None:
+    """Regression: Stage-3 mappings must not double an existing title/first-name prefix or leak `**`."""
+    long_transcript = "one two three\nfour five six"
+
+    class SequenceFakeBackend:
+        def __init__(self, responses: list[str]) -> None:
+            self.responses = list(responses)
+
+        def generate(self, prompt: str) -> str:
+            return self.responses.pop(0)
+
+        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
+            return ChatResponse(content=self.generate(str(messages)))
+
+        def cleanup(self) -> None:
+            pass
+
+    backend = SequenceFakeBackend(
+        [
+            "## Contexto\n- **Martin Kleppman** escreveu o livro.",
+            "## Contexto\n- Dr. João Silv e João Silv participaram.",
+            "- **Martin Kleppman** citou Dr. João Silv e João Silv na apresentação.",
+            "\n".join(
+                [
+                    "Martin Kleppman -> **Martin Kleppmann**",
+                    "João Silv -> Dr. João Silva",
+                ]
+            ),
+        ]
+    )
+
+    result = summarize_transcript(long_transcript, max_words_per_chunk=3, backend=backend)
+
+    assert "Dr. Dr." not in result
+    assert "****" not in result
+    assert "**Martin Kleppmann**" in result
+    assert "Dr. João Silva" in result
