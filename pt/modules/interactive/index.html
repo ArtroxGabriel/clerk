@@ -1,0 +1,1612 @@
+
+<!doctype html>
+<html lang="pt" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="CLI automatizada para extração de áudio, transcrição Speech-to-Text e geração de resumos&#x2f;atas em português">
+      
+      
+      
+        <link rel="canonical" href="https://artroxgabriel.github.io/clerk/pt/modules/interactive/">
+      
+      
+      
+        <link rel="prev" href="../prompts/">
+      
+      
+      
+        
+        
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.0.74">
+    
+    
+      
+        <title>Refinamento Interativo e Busca SRT - clerk Documentation</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.4ab2de0c.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/rose-pine.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Ir para o conteúdo
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Cabeçalho">
+    <a href="../.." title="clerk Documentation" class="md-header__button md-logo" aria-label="clerk Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navegação</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            clerk Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Refinamento Interativo e Busca SRT
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to Rosé Pine Moon (dark)"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to Rosé Pine Moon (dark)" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to Rosé Pine Dawn (light)"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to Rosé Pine Dawn (light)" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      
+
+  
+    
+    
+  
+  
+  
+  
+  <div class="md-header__option md-i18n" data-md-i18n data-md-i18n-base="../../" data-md-i18n-manifest="../../zensical-i18n.json">
+    <div class="md-select">
+      <button class="md-header__button md-i18n__button" aria-label="Selecione o idioma (pt)">
+        <span class="md-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-languages" viewBox="0 0 24 24"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg>
+        </span>
+        <span class="md-i18n__code" lang="pt">pt</span>
+        <span class="md-i18n__chevron md-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </span>
+      </button>
+      <div class="md-select__inner md-i18n__inner">
+        <ul class="md-select__list md-i18n__list">
+          
+            
+            
+              
+            
+            <li class="md-select__item">
+              
+                
+              
+              <a href="..&#x2f;..&#x2f;..&#x2f;modules&#x2f;interactive&#x2f;" hreflang="en" lang="en" class="md-select__link md-i18n__link" target="_self" data-md-i18n-locale="en" data-md-i18n-root="..&#x2f;" >
+                <span class="md-i18n__name">English</span>
+                <span class="md-i18n__locale">en</span>
+                <span class="md-i18n__check md-icon">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+              </a>
+            </li>
+          
+            
+            
+              
+            
+            <li class="md-select__item">
+              
+                
+              
+              <a href=".&#x2f;.&#x2f;" hreflang="pt" lang="pt" class="md-select__link md-i18n__link" target="_self" data-md-i18n-locale="pt" data-md-i18n-root=".&#x2f;" aria-current="true">
+                <span class="md-i18n__name">Português (BR)</span>
+                <span class="md-i18n__locale">pt</span>
+                <span class="md-i18n__check md-icon">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+              </a>
+            </li>
+          
+        </ul>
+      </div>
+    </div>
+    <style>
+  .md-i18n .md-i18n__button:not([hidden]) {
+    display: inline-flex;
+    gap: .3rem;
+    align-items: center;
+    padding-inline: .5rem .4rem;
+    border-radius: 1rem;
+    transition: background-color .25s, opacity .25s;
+  }
+  .md-i18n__button:hover,
+  .md-i18n .md-select:focus-within .md-i18n__button {
+    background-color: color-mix(in srgb, currentcolor 8%, transparent);
+  }
+  .md-i18n__code {
+    font-size: .6rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  .md-i18n .md-i18n__chevron svg {
+    width: .7rem;
+    height: .7rem;
+    opacity: .7;
+    transition: transform .25s cubic-bezier(.1, .7, .1, 1);
+  }
+  .md-i18n .md-select:hover .md-i18n__chevron svg,
+  .md-i18n .md-select:focus-within .md-i18n__chevron svg {
+    transform: rotate(180deg);
+  }
+  .md-i18n__inner {
+    min-width: 11rem;
+  }
+  .md-i18n__list {
+    padding: .3rem;
+  }
+  .md-i18n .md-i18n__link {
+    display: flex;
+    gap: .6rem;
+    align-items: center;
+    padding: .2rem .5rem;
+    border-radius: .3rem;
+    line-height: 1.6rem;
+  }
+  .md-i18n .md-i18n__link:is(:hover, :focus) {
+    background-color: var(--md-default-fg-color--lightest);
+  }
+  .md-i18n__name {
+    flex-grow: 1;
+    font-size: .7rem;
+    white-space: nowrap;
+  }
+  .md-i18n__locale {
+    font-size: .55rem;
+    font-weight: 700;
+    color: var(--md-default-fg-color--light);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  .md-i18n .md-i18n__check svg {
+    width: .8rem;
+    height: .8rem;
+    color: var(--md-accent-fg-color);
+    visibility: hidden;
+  }
+  .md-i18n__link[aria-current] .md-i18n__name {
+    font-weight: 700;
+  }
+  .md-i18n__link[aria-current] .md-i18n__check svg {
+    visibility: visible;
+  }
+  .md-i18n__link[data-md-i18n-missing] .md-i18n__name {
+    color: var(--md-default-fg-color--light);
+  }
+  .md-typeset .md-i18n-notice {
+    display: flex;
+    gap: .6rem;
+    align-items: flex-start;
+    padding: .6rem .8rem;
+    margin: 0 0 1.5em;
+    font-size: .7rem;
+    color: var(--md-default-fg-color--light);
+    background-color: color-mix(in srgb, var(--md-accent-fg-color) 6%, transparent);
+    border: .05rem solid color-mix(in srgb, var(--md-accent-fg-color) 25%, transparent);
+    border-radius: .4rem;
+  }
+  .md-typeset .md-i18n-notice p {
+    margin: 0;
+  }
+  .md-i18n-notice .md-icon svg {
+    width: 1rem;
+    height: 1rem;
+    margin-top: .1rem;
+    color: var(--md-accent-fg-color);
+  }
+  @media screen and (max-width: 59.984375em) {
+    [dir=rtl] .md-i18n .md-select__inner {
+      left: 0;
+      transform: translate3d(0, .3rem, 0);
+    }
+    [dir=rtl] .md-i18n .md-select:is(:hover, :focus-within) .md-select__inner {
+      transform: translate3d(0, 0, 0);
+    }
+    [dir=rtl] .md-i18n .md-select__inner::after {
+      right: auto;
+      left: 1rem;
+    }
+  }
+  @media print {
+    .md-typeset .md-i18n-notice {
+      display: none;
+    }
+  }
+</style>
+    <script>
+  (function () {
+    var root = document.currentScript.parentElement
+    var base = new URL(root.dataset.mdI18nBase, location.href)
+    var links = root.querySelectorAll("[data-md-i18n-locale]")
+    var pages = null
+
+    /* Decode a path segment by segment, so encoded slashes and hashes are
+       compared correctly with the paths in the manifest */
+    function decode(path) {
+      return path.split("/").map(function (segment) {
+        try {
+          return decodeURIComponent(segment)
+        } catch (err) {
+          return segment
+        }
+      }).join("/")
+    }
+
+    /* Compute encoded path of current page, relative to the language root */
+    function current() {
+      var path = location.pathname
+      return path.startsWith(base.pathname)
+        ? path.slice(base.pathname.length)
+        : ""
+    }
+
+    /* Link languages to the current page, or their home pages */
+    function update() {
+      if (!pages) return
+      var path = current()
+      var page = decode(path)
+
+      /* Index pages are listed as folders or index.html, depending on the
+         use_directory_urls setting, while either form can be visited */
+      var alias = /(^|\/)$/.test(page)
+        ? page + "index.html"
+        : page.replace(/index\.html$/, "")
+      links.forEach(function (link) {
+        var locale = link.dataset.mdI18nLocale
+        var home = new URL(link.dataset.mdI18nRoot, base)
+
+        /* Leave links to other sites and other protocols untouched */
+        if (home.origin !== base.origin || !/^https?:$/.test(home.protocol))
+          return
+
+        /* Link to the current page, if the language has it */
+        var known = Object.hasOwn(pages, locale) ? pages[locale] : []
+        var exists = known.includes(page) || known.includes(alias)
+        link.href = exists
+          ? new URL(path, home).href + location.hash
+          : home.href
+        link.toggleAttribute("data-md-i18n-missing", !exists)
+      })
+    }
+
+    /* Load manifest, and update links on interaction */
+    fetch(root.dataset.mdI18nManifest)
+      .then(function (res) { return res.ok ? res.json() : {} })
+      .then(function (data) {
+        pages = data.pages && typeof data.pages === "object" ? data.pages : null
+        update()
+      })
+      .catch(function () {})
+    root.addEventListener("pointerenter", update)
+    root.addEventListener("focusin", update)
+
+    /* Update links on instant navigation, once the theme is loaded */
+    function observe() {
+      if (window.document$)
+        window.document$.subscribe(update)
+    }
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", observe)
+    else
+      observe()
+
+    /* Close selector on escape */
+    root.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && root.contains(document.activeElement))
+        document.activeElement.blur()
+    })
+  })()
+</script>
+  </div>
+
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Pesquisar</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Pesquisar">
+  <button type="button" class="md-search__button">
+    Pesquisar
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/ArtroxGabriel/clerk" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ArtroxGabriel/clerk
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navegação" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="clerk Documentation" class="md-nav__button md-logo" aria-label="clerk Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    clerk Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/ArtroxGabriel/clerk" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ArtroxGabriel/clerk
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Início
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Visão Geral dos Módulos
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Módulos Principais
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Módulos Principais
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Aplicação CLI e Configuração
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../healthcheck/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Verificação Prévia (Healthcheck)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Interface de Terminal (UI)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../context/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Contexto e Glossário
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Coordenador do Pipeline
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Normalização de Áudio
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../transcribe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Transcrição (Speech-to-Text)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../summarize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sumarização e Revisão de Entidades
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Backends de LLM
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prompts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prompts e Segurança
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Refinamento Interativo e Busca SRT
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Refinamento Interativo e Busca SRT
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="Índice">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Índice
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sequencia-de-refinamento-restrito-a-uma-unica-secao-r" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔄 Sequência de Refinamento Restrito a Uma Única Seção (<code>r</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#visao-geral-da-arquitetura" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🎯 Visão Geral da Arquitetura
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ordem-de-descoberta-do-srt-complementar-resolve_companion_srt" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔍 Ordem de Descoberta do <code>.srt</code> Complementar (<code>resolve_companion_srt</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#motor-de-busca-srt-srcclerksrt_searchpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔍 Motor de Busca SRT (<code>src/clerk/srt_search.py</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telas-modais-da-tui-srcclerktuipy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🪟 Telas Modais da TUI (<code>src/clerk/tui.py</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#atalhos-de-teclado-da-tui" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ⌨️ Atalhos de Teclado da TUI
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#referencia-da-api-publica" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        📖 Referência da API Pública
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="📖 Referência da API Pública">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#srcclerkinteractivepy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>src/clerk/interactive.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#srcclerksrt_searchpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>src/clerk/srt_search.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="Índice">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Índice
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sequencia-de-refinamento-restrito-a-uma-unica-secao-r" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔄 Sequência de Refinamento Restrito a Uma Única Seção (<code>r</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#visao-geral-da-arquitetura" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🎯 Visão Geral da Arquitetura
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ordem-de-descoberta-do-srt-complementar-resolve_companion_srt" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔍 Ordem de Descoberta do <code>.srt</code> Complementar (<code>resolve_companion_srt</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#motor-de-busca-srt-srcclerksrt_searchpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🔍 Motor de Busca SRT (<code>src/clerk/srt_search.py</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telas-modais-da-tui-srcclerktuipy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        🪟 Telas Modais da TUI (<code>src/clerk/tui.py</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#atalhos-de-teclado-da-tui" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ⌨️ Atalhos de Teclado da TUI
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#referencia-da-api-publica" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        📖 Referência da API Pública
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="📖 Referência da API Pública">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#srcclerkinteractivepy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>src/clerk/interactive.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#srcclerksrt_searchpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>src/clerk/srt_search.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+
+  
+  
+
+
+<h1 id="modulos-srcclerkinteractivepy-srcclerktuipy-e-srcclerksrt_searchpy">Módulos: <code>src/clerk/interactive.py</code>, <code>src/clerk/tui.py</code> e <code>src/clerk/srt_search.py</code></h1>
+<blockquote>
+<p><strong>Recurso Experimental</strong>: O refinamento interativo de Ata é habilitado apenas por meio da flag da CLI <code>--experimental</code> (<code>uv run clerk &lt;target&gt; --experimental -i</code> ou <code>uv run clerk &lt;file&gt;_ata.md --experimental</code>).</p>
+</blockquote>
+<p>Estes módulos alimentam a <strong>TUI em tela cheia com Textual do Clerk v3.0</strong> e o fluxo de refinamento fundamentado em <code>.srt</code>. Em vez de reescritas frágeis via chat livre, o modo interativo combina <strong>operações Python 100% determinísticas</strong> (localizar/substituir termos e persistência de contexto em <a href="../context/"><code>context.py</code></a>) com <strong>refinamento por LLM restrito a uma única seção</strong> e <strong>resumo completo regenerado</strong> usando o mesmo backend local do Ollama.</p>
+<hr />
+<h2 id="sequencia-de-refinamento-restrito-a-uma-unica-secao-r">🔄 Sequência de Refinamento Restrito a Uma Única Seção (<code>r</code>)</h2>
+<pre class="mermaid"><code>sequenceDiagram
+    autonumber
+    actor User as "Usuário"
+    participant TUI as "ClerkRefineApp (tui.py)"
+    participant INT as "interactive.py"
+    participant SRT as "srt_search.py"
+    participant LLM as "OllamaBackend"
+
+    User-&gt;&gt;TUI: Pressionar "r" e selecionar seção + instrução
+    TUI-&gt;&gt;TUI: Definir _busy = True e iniciar @work(thread=True)
+    TUI-&gt;&gt;INT: refine_single_section(section, instruction, current_ata, ...)
+    INT-&gt;&gt;SRT: search_srt_file(srt_path, extract_search_keywords(instruction))
+    SRT--&gt;&gt;INT: Trechos SrtMatchWindow com timestamps
+    INT-&gt;&gt;INT: build_section_refinement_prompt() (regras modelo pequeno vs GPU)
+    INT-&gt;&gt;LLM: backend.generate(prompt)
+    LLM--&gt;&gt;INT: Linhas de marcadores atualizadas
+    INT-&gt;&gt;INT: _parse_bullet_lines() e replace_ata_section()
+    INT--&gt;&gt;TUI: SectionRefinementResult
+    TUI-&gt;&gt;User: Abrir DiffConfirmModal (Aceitar e Salvar / Descartar)
+    User--&gt;&gt;TUI: Aceitar e Salvar
+    TUI-&gt;&gt;TUI: Empilhar UndoSnapshot e gravar .md atualizado</code></pre>
+<hr />
+<h2 id="visao-geral-da-arquitetura">🎯 Visão Geral da Arquitetura</h2>
+<ul>
+<li><strong>Sidecar de Contexto e Correção de Termos (<a href="../context/"><code>src/clerk/context.py</code></a>)</strong>:</li>
+<li><code>apply_term_replacement()</code> oferece suporte a <code>case_sensitive: bool = False</code>, <code>whole_word: bool = True</code> e <code>use_regex: bool = False</code> tanto em <code>&lt;stem&gt;_ata.md</code> quanto no <code>.srt</code> complementar.</li>
+<li>Salva um backup único <code>&lt;srt_name&gt;.orig</code> na primeira modificação do SRT.</li>
+<li>Quando <code>ata_matches &gt; 0 or srt_matches &gt; 0</code> e <code>use_regex=False</code>, registra <code>context.replacements[wrong] = right</code>, adiciona <code>right</code> a <code>context.glossary</code> se estiver ausente e salva <code>&lt;stem&gt;_context.json</code>.</li>
+<li>Veja <a href="../context/"><code>context.md</code></a> para o schema completo de <code>MeetingContext</code>, regras de mesclagem e política de <code>--consolidate</code>.</li>
+<li><strong>Refinamento Restrito a Uma Única Seção (<code>interactive.py:refine_single_section</code>)</strong>:</li>
+<li>Extrai palavras-chave de busca (<code>extract_search_keywords()</code>), consulta o <code>.srt</code> complementar (<code>search_srt_file()</code>) e constrói um prompt estritamente delimitado (<code>build_section_refinement_prompt()</code>) contendo <code>&lt;&lt;&lt;MEETING_CONTEXT&gt;&gt;&gt;</code>, <code>&lt;&lt;&lt;CURRENT_SECTION&gt;&gt;&gt;</code>, <code>&lt;&lt;&lt;SRT_EXCERPTS&gt;&gt;&gt;</code> opcional e <code>&lt;&lt;&lt;INSTRUCTION&gt;&gt;&gt;</code>.</li>
+<li>Adapta as instruções do prompt via <code>is_small_cpu_model(model_name, is_gpu)</code> (detecta modelos pequenos de CPU quando <code>is_gpu=False</code> e nenhum de <code>llama3</code>, <code>qwen</code>, <code>gemma</code>, <code>gpu</code>, <code>cuda</code>, <code>4b</code>, <code>7b</code>, <code>8b</code>, <code>14b</code>, <code>32b</code> corresponde).</li>
+<li>Analisa a saída em marcadores (<code>_parse_bullet_lines()</code>) e encaixa <strong>apenas</strong> a seção selecionada de volta via <code>replace_ata_section()</code>, garantindo que seções não tocadas não possam ser descartadas ou alteradas.</li>
+<li><strong>TUI em Tela Cheia com Textual (<code>tui.py:ClerkRefineApp</code>)</strong>:</li>
+<li>Requer um TTY interativo ativo (<code>sys.stdin.isatty() and sys.stdout.isatty()</code>); caso contrário, <code>run_interactive_session()</code> lança <code>RuntimeError</code>.</li>
+<li>Usa <code>CLERK_ANSI_THEME</code> (derivado do <code>ansi-dark</code> do Textual com destaques <code>ansi_magenta</code>/<code>ansi_cyan</code> e fundo de tela <code>ansi_default</code>).</li>
+<li>Executa chamadas ao LLM (<code>refine_single_section</code>, <code>regenerate_ata_with_context</code>) em threads de worker em segundo plano (<code>@work(thread=True)</code>) protegidas por uma trava de instância <code>_busy</code> para que mutações concorrentes fiquem bloqueadas enquanto uma requisição de inferência está em andamento.</li>
+<li><code>UndoSnapshot</code> captura <code>(ata_text, srt_text, description, context_data)</code> para que pressionar <code>u</code> restaure <code>.md</code>, <code>.srt</code> (se modificado) e <code>&lt;stem&gt;_context.json</code> (se modificado).</li>
+<li><code>run_interactive_session()</code> garante que <code>active_backend.cleanup()</code> seja executado em <code>finally:</code> ao sair.</li>
+</ul>
+<hr />
+<h2 id="ordem-de-descoberta-do-srt-complementar-resolve_companion_srt">🔍 Ordem de Descoberta do <code>.srt</code> Complementar (<code>resolve_companion_srt</code>)</h2>
+<p>Ao abrir um resumo <code>.md</code> existente com <code>--experimental</code> (ou executar o pós-pipeline do <code>cli.py</code> sem um <code>--srt</code> explícito), <code>resolve_companion_srt(summary_path, explicit_srt=None)</code> resolve o <code>.srt</code> complementar exatamente nesta ordem:</p>
+<table>
+<thead>
+<tr>
+<th>Prioridade</th>
+<th>Origem Verificada</th>
+<th>Observações</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>explicit_srt</code> (<code>--srt</code>)</td>
+<td>Retornado imediatamente se fornecido e existente em disco.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>&lt;base_stem&gt;_metadata.json</code> -&gt; <code>output_files.transcript_path</code></td>
+<td>Remove <code>_ata</code> / <code>_resume</code> de <code>summary_path.stem</code> e verifica o caminho de transcrição registrado se ele existir.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>&lt;parent&gt;/&lt;base_stem&gt;_transcript.srt</code></td>
+<td>Convenção padrão de nomenclatura de transcrições do clerk.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>&lt;parent&gt;/&lt;base_stem&gt;.srt</code></td>
+<td>Fallback pelo stem simples; se nenhum existir, registra um aviso e retorna <code>None</code> (modo somente Ata).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="motor-de-busca-srt-srcclerksrt_searchpy">🔍 Motor de Busca SRT (<code>src/clerk/srt_search.py</code>)</h2>
+<ol>
+<li><strong>Extração de Palavras-Chave (<code>extract_search_keywords(user_message, max_keywords=8)</code>)</strong>: Tokeniza palavras com <code>&gt;= 3</code> caracteres, descarta <code>STOPWORDS</code> em português/inglês (ex.: <code>que</code>, <code>sobre</code>, <code>adicione</code>, <code>falou</code>, <code>the</code>, <code>for</code>) e prioriza tokens capitalizados/numéricos antes de termos comuns até <code>max_keywords</code>.</li>
+<li><strong>Busca por Número de Linha (<code>find_matching_lines(srt_path, pattern)</code>)</strong>: Executa <code>rg -n -i --no-heading --color=never -e &lt;pattern&gt; &lt;srt_path&gt;</code>, recorrendo a <code>grep -n -i -E -e &lt;pattern&gt; &lt;srt_path&gt;</code> e, por fim, a <code>re.search(..., re.IGNORECASE)</code> em Python puro.</li>
+<li><strong>Análise de Blocos e Janelamento (<code>parse_srt_blocks</code>, <code>search_srt_file</code>)</strong>: Analisa blocos <code>.srt</code> em objetos <code>SrtBlock</code> indexados por linha, expande cada ocorrência por <code>±window</code> blocos vizinhos (<code>window=1</code>), mescla intervalos sobrepostos/adjacentes, ordena janelas por frequência dos termos buscados e retorna até <code>max_results=6</code> citações <code>SrtMatchWindow</code> (<code>[HH:MM:SS -&gt; HH:MM:SS] text</code>).</li>
+</ol>
+<hr />
+<h2 id="telas-modais-da-tui-srcclerktuipy">🪟 Telas Modais da TUI (<code>src/clerk/tui.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Classe Modal</th>
+<th>Tecla de Gatilho</th>
+<th>Tipo de Retorno</th>
+<th>Finalidade</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FixTermModal</code></td>
+<td><code>f</code></td>
+<td><code>TermReplacementRequest \| None</code></td>
+<td>Localizar e Substituir determinístico em <code>.md</code> e <code>.srt</code> com caixas <strong>Diferenciar Maiúsculas (<code>Aa</code>)</strong>, <strong>Palavra Inteira (<code>\b</code>)</strong> e <strong>Regex (<code>.*</code>)</strong> + prévia ao vivo das ocorrências.</td>
+</tr>
+<tr>
+<td><code>ContextModal</code></td>
+<td><code>c</code></td>
+<td><code>MeetingContext \| None</code></td>
+<td>Editar <code>participants</code>, <code>background</code> e <code>glossary</code>; persiste imediatamente em <code>&lt;stem&gt;_context.json</code>.</td>
+</tr>
+<tr>
+<td><code>RefineSectionModal</code></td>
+<td><code>r</code></td>
+<td><code>tuple[str, str] \| None</code></td>
+<td>Escolher uma única seção da Ata/Vídeo e inserir uma instrução de refinamento.</td>
+</tr>
+<tr>
+<td><code>DiffConfirmModal</code></td>
+<td><code>r</code>, <code>R</code>, <code>d</code></td>
+<td><code>bool</code></td>
+<td>Exibe diff unificado colorido com rolagem estilo Vim (<code>j</code>/<code>k</code>/<code>Ctrl+d</code>/<code>Ctrl+u</code>/<code>g</code>/<code>G</code>). Usa <strong>Accept &amp; Save / Discard</strong> para propostas do LLM ou <strong>Close</strong> para o diff da sessão (<code>d</code>).</td>
+</tr>
+<tr>
+<td><code>SearchSrtModal</code></td>
+<td><code>s</code> / <code>/</code></td>
+<td><code>None</code></td>
+<td>Busca interativa via <code>rg</code> / <code>grep</code> / Python no <code>.srt</code> complementar com citações com timestamps roláveis no estilo Vim.</td>
+</tr>
+<tr>
+<td><code>ConsolidateModal</code></td>
+<td><code>C</code></td>
+<td><code>bool</code></td>
+<td>Lista arquivos temporários/backup removíveis com tamanhos e total de bytes liberados antes de excluí-los.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="atalhos-de-teclado-da-tui">⌨️ Atalhos de Teclado da TUI</h2>
+<table>
+<thead>
+<tr>
+<th>Tecla</th>
+<th>Ação</th>
+<th>Funciona sem <code>.srt</code>?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>j</code> / <code>k</code> / <code>Ctrl+d</code> / <code>Ctrl+u</code> / <code>g</code> / <code>G</code></td>
+<td>Rolagem compatível com Vim (linha, meia página, topo/fim)</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td><code>f</code></td>
+<td>Localizar e Substituir determinístico com opções de Maiúsculas/Minúsculas, Palavra Inteira e Regex + prévia ao vivo</td>
+<td>Sim (atualiza <code>.md</code> e contexto)</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>Editar participantes, histórico da reunião e glossário</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td><code>C</code></td>
+<td>Consolidar saídas — remover <code>.wav</code>, <code>.srt.orig</code> e <code>_context.json</code> após confirmação</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td><code>r</code></td>
+<td>Refinamento por LLM restrito a uma única seção com confirmação por diff</td>
+<td>Sim (usa seção + contexto)</td>
+</tr>
+<tr>
+<td><code>R</code></td>
+<td>Regenerar a Ata completa a partir do <code>.srt</code> + contexto atualizado com confirmação por diff</td>
+<td>Requer <code>.srt</code></td>
+</tr>
+<tr>
+<td><code>s</code> / <code>/</code></td>
+<td>Buscar na transcrição SRT via <code>rg</code> / <code>grep</code> / Python</td>
+<td>Requer <code>.srt</code></td>
+</tr>
+<tr>
+<td><code>d</code></td>
+<td>Visualizar diff unificado de todas as alterações desde o início da sessão</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td><code>u</code></td>
+<td>Desfazer última alteração (restaura <code>.md</code>, <code>.srt</code> e <code>_context.json</code> quando aplicável)</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>Sair da TUI e descarregar modelo do Ollama (<code>cleanup()</code>)</td>
+<td>Sim</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="referencia-da-api-publica">📖 Referência da API Pública</h2>
+<h3 id="srcclerkinteractivepy"><code>src/clerk/interactive.py</code></h3>
+<table>
+<thead>
+<tr>
+<th>Símbolo</th>
+<th>Parâmetros Principais</th>
+<th>Tipo de Retorno</th>
+<th>Descrição</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SectionRefinementResult</code></td>
+<td><code>section_name, updated_ata, changed, srt_matches=()</code></td>
+<td><code>SectionRefinementResult</code></td>
+<td>Resultado imutável de <code>refine_single_section()</code>.</td>
+</tr>
+<tr>
+<td><code>is_small_cpu_model</code></td>
+<td><code>model_name: str, is_gpu: bool = False</code></td>
+<td><code>bool</code></td>
+<td>Retorna <code>True</code> para modelos LLM pequenos de nível CPU sem indícios de nível GPU.</td>
+</tr>
+<tr>
+<td><code>resolve_companion_srt</code></td>
+<td><code>summary_path: Path, explicit_srt: Path \| None = None</code></td>
+<td><code>Path \| None</code></td>
+<td>Descobre o <code>.srt</code> complementar via flag explícita, <code>_metadata.json</code> ou convenções de nome de arquivo.</td>
+</tr>
+<tr>
+<td><code>replace_ata_section</code></td>
+<td><code>current_ata, section_name, new_bullets, is_video=False</code></td>
+<td><code>str</code></td>
+<td>Substitui apenas <code>section_name</code> preservando todas as demais seções.</td>
+</tr>
+<tr>
+<td><code>build_section_refinement_prompt</code></td>
+<td><code>section_name, current_bullets, instruction, *, language, context_block=None, srt_matches=None, is_small_model=False</code></td>
+<td><code>str</code></td>
+<td>Constrói prompt delimitado com <code>&lt;&lt;&lt;MEETING_CONTEXT&gt;&gt;&gt;</code>, <code>&lt;&lt;&lt;CURRENT_SECTION&gt;&gt;&gt;</code>, <code>&lt;&lt;&lt;SRT_EXCERPTS&gt;&gt;&gt;</code> e <code>&lt;&lt;&lt;INSTRUCTION&gt;&gt;&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>refine_single_section</code></td>
+<td><code>section_name, instruction, current_ata, *, srt_path, context, backend, language="pt", is_video=False, is_gpu=False, llm_model=DEFAULT_LLM_MODEL</code></td>
+<td><code>SectionRefinementResult</code></td>
+<td>Busca no SRT, gera marcadores refinados para uma seção e os encaixa de volta na Ata.</td>
+</tr>
+<tr>
+<td><code>regenerate_ata_with_context</code></td>
+<td><code>srt_path, context, *, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None</code></td>
+<td><code>str</code></td>
+<td>Reexecuta <code>summarize_transcript()</code> completo usando o SRT e o <code>MeetingContext</code> atualizados.</td>
+</tr>
+<tr>
+<td><code>build_unified_diff</code></td>
+<td><code>old_text: str, new_text: str, filename: str = "ata.md"</code></td>
+<td><code>str</code></td>
+<td>Gera diff unificado entre a versão atual e a proposta da Ata.</td>
+</tr>
+<tr>
+<td><code>run_interactive_session</code></td>
+<td><code>summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None</code></td>
+<td><code>None</code></td>
+<td>Mescla o contexto, verifica o TTY, executa <code>ClerkRefineApp</code> e limpa o backend.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="srcclerksrt_searchpy"><code>src/clerk/srt_search.py</code></h3>
+<table>
+<thead>
+<tr>
+<th>Símbolo</th>
+<th>Parâmetros Principais</th>
+<th>Tipo de Retorno</th>
+<th>Descrição</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SrtBlock</code></td>
+<td><code>index, start_time, end_time, start_line, end_line, text</code></td>
+<td><code>SrtBlock</code></td>
+<td>Bloco de legenda analisado com limites de linha no arquivo indexados a partir de 1.</td>
+</tr>
+<tr>
+<td><code>SrtMatchWindow</code></td>
+<td><code>start_time, end_time, text, matched_indices</code></td>
+<td><code>SrtMatchWindow</code></td>
+<td>Janela de legenda mesclada com <code>format_citation()</code> (<code>[HH:MM:SS -&gt; HH:MM:SS] text</code>).</td>
+</tr>
+<tr>
+<td><code>parse_srt_blocks</code></td>
+<td><code>srt_content: str</code></td>
+<td><code>list[SrtBlock]</code></td>
+<td>Analisa texto <code>.srt</code> bruto em objetos <code>SrtBlock</code>.</td>
+</tr>
+<tr>
+<td><code>find_matching_lines</code></td>
+<td><code>srt_path: Path, pattern: str</code></td>
+<td><code>set[int]</code></td>
+<td>Encontra números de linha correspondentes (base 1) usando <code>rg</code> $\rightarrow$ <code>grep</code> $\rightarrow$ <code>re</code> do Python.</td>
+</tr>
+<tr>
+<td><code>search_srt_file</code></td>
+<td><code>srt_path: Path, query: str, *, window: int = 1, max_results: int = 6</code></td>
+<td><code>list[SrtMatchWindow]</code></td>
+<td>Busca no SRT e retorna as janelas de contexto mescladas mais relevantes.</td>
+</tr>
+<tr>
+<td><code>extract_search_keywords</code></td>
+<td><code>user_message: str, max_keywords: int = 8</code></td>
+<td><code>str</code></td>
+<td>Extrai palavras-chave de busca priorizadas filtrando <code>STOPWORDS</code>.</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Voltar ao topo
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.expand","navigation.sections","navigation.top","content.code.copy","content.code.annotate"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copiado para área de transferência","clipboard.copy":"Copiar para área de transferência","clipboard.error":"Could not copy to clipboard","search.result.more.one":"Mais 1 nesta página","search.result.more.other":"Mais # nesta página","search.result.none":"Nenhum resultado encontrado","search.result.one":"1 resultado encontrado","search.result.other":"# resultados encontrados","search.result.placeholder":"Digite para iniciar a busca","search.result.term.missing":"Ausente","select.version":"Selecione a versão"},"version":null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d31f0ffa.min.js"></script>
+      
+    
+  </body>
+</html>

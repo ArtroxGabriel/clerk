@@ -1,0 +1,81 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/audio/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/audio/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/audio/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/audio/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/backends/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/backends/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/backends/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/backends/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/cli/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/cli/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/cli/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/cli/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/context/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/context/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/context/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/context/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/healthcheck/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/healthcheck/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/healthcheck/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/healthcheck/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/interactive/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/interactive/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/interactive/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/interactive/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/pipeline/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/pipeline/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/pipeline/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/pipeline/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/prompts/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/prompts/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/prompts/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/prompts/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/summarize/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/summarize/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/summarize/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/summarize/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/transcribe/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/transcribe/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/transcribe/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/transcribe/" />
+  </url>
+  <url>
+    <loc>https://artroxgabriel.github.io/clerk/pt/modules/ui/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://artroxgabriel.github.io/clerk/modules/ui/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://artroxgabriel.github.io/clerk/pt/modules/ui/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://artroxgabriel.github.io/clerk/modules/ui/" />
+  </url>
+</urlset>

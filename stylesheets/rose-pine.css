@@ -1,0 +1,175 @@
+/* Rosé Pine Theme for Zensical
+ * Light mode: Rosé Pine Dawn  (https://rosepinetheme.com/palette)
+ * Dark mode:  Rosé Pine Moon  (https://rosepinetheme.com/palette)
+ */
+
+/* ── Light Mode: Rosé Pine Dawn ─────────────────────────────────────────── */
+[data-md-color-scheme="default"] {
+  /* Rosé Pine Dawn tokens */
+  --rp-base: #faf4ed;
+  --rp-surface: #fffaf3;
+  --rp-overlay: #f2e9e1;
+  --rp-muted: #9893a5;
+  --rp-subtle: #797593;
+  --rp-text: #575279;
+  --rp-love: #b4637a;
+  --rp-gold: #ea9d34;
+  --rp-rose: #d7827e;
+  --rp-pine: #286983;
+  --rp-foam: #56949f;
+  --rp-iris: #907aa9;
+  --rp-highlight-low: #f4ede8;
+  --rp-highlight-med: #dfdad9;
+  --rp-highlight-high: #cecacd;
+
+  /* Brand & accent */
+  --md-primary-fg-color: var(--rp-iris);
+  --md-primary-fg-color--light: #a692bd;
+  --md-primary-fg-color--dark: #745f8c;
+  --md-primary-bg-color: var(--rp-surface);
+  --md-primary-bg-color--light: rgba(255, 250, 243, 0.78);
+
+  --md-accent-fg-color: var(--rp-pine);
+  --md-accent-fg-color--transparent: rgba(40, 105, 131, 0.12);
+  --md-accent-bg-color: var(--rp-surface);
+  --md-accent-bg-color--light: rgba(255, 250, 243, 0.78);
+
+  /* Page & typography */
+  --md-default-bg-color: var(--rp-base);
+  --md-default-bg-color--light: rgba(250, 244, 237, 0.75);
+  --md-default-bg-color--lighter: rgba(250, 244, 237, 0.45);
+  --md-default-bg-color--lightest: rgba(250, 244, 237, 0.12);
+
+  --md-default-fg-color: var(--rp-text);
+  --md-default-fg-color--light: var(--rp-subtle);
+  --md-default-fg-color--lighter: var(--rp-muted);
+  --md-default-fg-color--lightest: var(--rp-highlight-med);
+
+  --md-typeset-color: var(--rp-text);
+  --md-typeset-a-color: var(--rp-pine);
+  --md-typeset-table-color: var(--rp-highlight-med);
+  --md-typeset-table-color--light: var(--rp-highlight-low);
+  --md-typeset-mark-color: rgba(234, 157, 52, 0.25);
+
+  /* Code blocks & syntax highlighting */
+  --md-code-bg-color: var(--rp-surface);
+  --md-code-fg-color: var(--rp-text);
+  --md-code-hl-color: rgba(215, 130, 126, 0.18);
+  --md-code-hl-color--light: rgba(215, 130, 126, 0.1);
+  --md-code-hl-number-color: var(--rp-iris);
+  --md-code-hl-special-color: var(--rp-rose);
+  --md-code-hl-function-color: var(--rp-rose);
+  --md-code-hl-constant-color: var(--rp-foam);
+  --md-code-hl-keyword-color: var(--rp-pine);
+  --md-code-hl-string-color: var(--rp-gold);
+  --md-code-hl-name-color: var(--rp-text);
+  --md-code-hl-operator-color: var(--rp-subtle);
+  --md-code-hl-punctuation-color: var(--rp-subtle);
+  --md-code-hl-comment-color: var(--rp-muted);
+  --md-code-hl-generic-color: var(--rp-love);
+  --md-code-hl-variable-color: var(--rp-text);
+
+  /* Admonitions & footer */
+  --md-admonition-bg-color: var(--rp-surface);
+  --md-admonition-fg-color: var(--rp-text);
+  --md-footer-bg-color: var(--rp-overlay);
+  --md-footer-bg-color--dark: var(--rp-highlight-low);
+  --md-footer-fg-color: var(--rp-text);
+  --md-footer-fg-color--light: var(--rp-subtle);
+  --md-footer-fg-color--lighter: var(--rp-muted);
+}
+
+/* ── Dark Mode: Rosé Pine Moon ──────────────────────────────────────────── */
+[data-md-color-scheme="slate"] {
+  /* Rosé Pine Moon tokens */
+  --rp-base: #232136;
+  --rp-surface: #2a273f;
+  --rp-overlay: #393552;
+  --rp-muted: #6e6a86;
+  --rp-subtle: #908caa;
+  --rp-text: #e0def4;
+  --rp-love: #eb6f92;
+  --rp-gold: #f6c177;
+  --rp-rose: #ea9a97;
+  --rp-pine: #3e8fb0;
+  --rp-foam: #9ccfd8;
+  --rp-iris: #c4a7e7;
+  --rp-highlight-low: #2a283e;
+  --rp-highlight-med: #44415a;
+  --rp-highlight-high: #56526e;
+
+  /* Brand & accent */
+  --md-primary-fg-color: var(--rp-surface);
+  --md-primary-fg-color--light: var(--rp-overlay);
+  --md-primary-fg-color--dark: var(--rp-base);
+  --md-primary-bg-color: var(--rp-text);
+  --md-primary-bg-color--light: rgba(224, 222, 244, 0.72);
+
+  --md-accent-fg-color: var(--rp-rose);
+  --md-accent-fg-color--transparent: rgba(234, 154, 151, 0.14);
+  --md-accent-bg-color: var(--rp-base);
+  --md-accent-bg-color--light: rgba(35, 33, 54, 0.78);
+
+  /* Page & typography */
+  --md-default-bg-color: var(--rp-base);
+  --md-default-bg-color--light: rgba(35, 33, 54, 0.75);
+  --md-default-bg-color--lighter: rgba(35, 33, 54, 0.45);
+  --md-default-bg-color--lightest: rgba(35, 33, 54, 0.12);
+
+  --md-default-fg-color: var(--rp-text);
+  --md-default-fg-color--light: var(--rp-subtle);
+  --md-default-fg-color--lighter: var(--rp-muted);
+  --md-default-fg-color--lightest: var(--rp-highlight-med);
+
+  --md-typeset-color: var(--rp-text);
+  --md-typeset-a-color: var(--rp-iris);
+  --md-typeset-table-color: var(--rp-highlight-med);
+  --md-typeset-table-color--light: var(--rp-highlight-low);
+  --md-typeset-mark-color: rgba(246, 193, 119, 0.22);
+
+  /* Code blocks & syntax highlighting */
+  --md-code-bg-color: var(--rp-surface);
+  --md-code-fg-color: var(--rp-text);
+  --md-code-hl-color: rgba(196, 167, 231, 0.16);
+  --md-code-hl-color--light: rgba(196, 167, 231, 0.08);
+  --md-code-hl-number-color: var(--rp-iris);
+  --md-code-hl-special-color: var(--rp-rose);
+  --md-code-hl-function-color: var(--rp-rose);
+  --md-code-hl-constant-color: var(--rp-foam);
+  --md-code-hl-keyword-color: var(--rp-pine);
+  --md-code-hl-string-color: var(--rp-gold);
+  --md-code-hl-name-color: var(--rp-text);
+  --md-code-hl-operator-color: var(--rp-subtle);
+  --md-code-hl-punctuation-color: var(--rp-subtle);
+  --md-code-hl-comment-color: var(--rp-muted);
+  --md-code-hl-generic-color: var(--rp-love);
+  --md-code-hl-variable-color: var(--rp-text);
+
+  /* Admonitions & footer */
+  --md-admonition-bg-color: var(--rp-surface);
+  --md-admonition-fg-color: var(--rp-text);
+  --md-footer-bg-color: var(--rp-surface);
+  --md-footer-bg-color--dark: var(--rp-base);
+  --md-footer-fg-color: var(--rp-text);
+  --md-footer-fg-color--light: var(--rp-subtle);
+  --md-footer-fg-color--lighter: var(--rp-muted);
+}
+
+/* Subtle polish for surfaces, headers, and code containers */
+.md-header {
+  border-bottom: 1px solid var(--rp-highlight-med);
+}
+
+.md-typeset code:not(pre code) {
+  background-color: var(--rp-overlay);
+  border: 1px solid var(--rp-highlight-med);
+}
+
+.md-typeset pre > code {
+  border: 1px solid var(--rp-highlight-med);
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--rp-overlay);
+  color: var(--rp-text);
+}
