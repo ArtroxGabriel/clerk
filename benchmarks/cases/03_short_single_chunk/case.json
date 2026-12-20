@@ -1,0 +1,29 @@
+{
+  "id": "03_short_single_chunk",
+  "title": "Short PT-BR Tech Explanation (2-5 min single-chunk template)",
+  "status": "template",
+  "source_url": "",
+  "candidate_videos": [
+    {
+      "title": "API // Dicionário do Programador",
+      "channel": "Código Fonte TV",
+      "search_hint": "yt-dlp \"ytsearch1:API Dicionário do Programador Código Fonte TV\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
+    },
+    {
+      "title": "Git // Dicionário do Programador",
+      "channel": "Código Fonte TV",
+      "search_hint": "yt-dlp \"ytsearch1:Git Dicionário do Programador Código Fonte TV\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
+    },
+    {
+      "title": "O mínimo que você precisa saber sobre Docker!",
+      "channel": "Diolinux",
+      "search_hint": "yt-dlp \"ytsearch1:O mínimo que você precisa saber sobre Docker Diolinux\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
+    }
+  ],
+  "mode": "video",
+  "source_language": "pt",
+  "summary_language": "pt",
+  "expects_rejection": false,
+  "expected_terms": [],
+  "expected_facts": []
+}

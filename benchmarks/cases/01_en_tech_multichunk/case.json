@@ -1,0 +1,110 @@
+{
+  "id": "01_en_tech_multichunk",
+  "title": "Give Me 16 Minutes, I'll Give You 1000+ Hours of System Design Knowledge",
+  "source_url": "https://youtu.be/v3yiCJl77U8",
+  "mode": "video",
+  "source_language": "en",
+  "summary_language": "pt",
+  "expects_rejection": false,
+  "expected_terms": [
+    "Kleppman",
+    "DynamoDB",
+    "Postgres",
+    "Redis",
+    "Elasticsearch",
+    "Kafka",
+    "CrowdStrike",
+    "DownDetector",
+    "AWS",
+    "FAA",
+    "MongoDB",
+    "Cassandra",
+    "SQLite",
+    "InfluxDB",
+    "ClickHouse",
+    "Avro",
+    "gRPC",
+    "REST",
+    "LSM",
+    "B-tree",
+    "write-ahead log",
+    "VoiceOS"
+  ],
+  "expected_facts": [
+    {
+      "id": "book_kleppmann",
+      "description": "References Designing Data-Intensive Applications by Martin Kleppmann (11 concepts)",
+      "patterns": ["kleppmann?", "designing data-intensive applications"]
+    },
+    {
+      "id": "outage_faa_2023",
+      "description": "FAA Jan 2023 outage: deleted files during DB/backup sync grounded US domestic flights (first since 9/11)",
+      "patterns": ["faa", "2023"]
+    },
+    {
+      "id": "outage_crowdstrike_2024",
+      "description": "CrowdStrike 2024 bad update crashed ~8.5 million Windows machines",
+      "patterns": ["crowdstrike", "8[.,]5"]
+    },
+    {
+      "id": "outage_aws_2025",
+      "description": "AWS Oct 2025 race condition wiped DynamoDB DNS (~15 hours, >11 million DownDetector reports)",
+      "patterns": ["aws", "15", "11"]
+    },
+    {
+      "id": "basic_diagram",
+      "description": "Basic diagram: user -> app server/API -> DB, plus Redis cache, Elasticsearch, Kafka",
+      "patterns": ["redis", "kafka"]
+    },
+    {
+      "id": "three_goals",
+      "description": "Three goals: reliable, scalable, maintainable (and their trade-offs)",
+      "patterns": ["confiabil|reliab", "escalabil|scalab", "manuten|maintain"]
+    },
+    {
+      "id": "why_systems_break",
+      "description": "Three failure causes: hardware (sharks/cables), software (race condition), human/config errors (+ AI code)",
+      "patterns": ["hardware", "software", "human|erro|config"]
+    },
+    {
+      "id": "safe_deployment",
+      "description": "Safe deploys: staging, gradual rollouts (5%/20%/50%), fast rollbacks, monitoring",
+      "patterns": ["staging", "rollback", "5%"]
+    },
+    {
+      "id": "scale_out",
+      "description": "Scale out vs scale up: load balancer, read replicas, sharding (A-M / N-Z), 3 levels",
+      "patterns": ["load balancer|balanceador", "shard|particion", "r[eé]plica"]
+    },
+    {
+      "id": "sql_vs_nosql",
+      "description": "SQL (Postgres, joins) vs NoSQL (DynamoDB/MongoDB, JSON docs); count the joins",
+      "patterns": ["sql", "nosql", "join"]
+    },
+    {
+      "id": "acid_transactions",
+      "description": "ACID transactions (ATM/app $1,500 & $200 concurrent withdrawal example)",
+      "patterns": ["acid", "1[.,]?500|200"]
+    },
+    {
+      "id": "indexes_tradeoff",
+      "description": "Indexes speed up reads at the cost of extra space and slower writes",
+      "patterns": ["[ií]ndice|index", "leitura|read", "escrita|write"]
+    },
+    {
+      "id": "lsm_vs_btree_wal",
+      "description": "LSM-tree (Cassandra, write-heavy) vs B-tree (Postgres/SQLite, read-heavy) + Write-Ahead Log (WAL)",
+      "patterns": ["lsm", "b-?tree", "wal|write-ahead"]
+    },
+    {
+      "id": "specialized_dbs",
+      "description": "Specialized DBs: Elasticsearch (inverted index), InfluxDB (time-series), ClickHouse (columnar analytics)",
+      "patterns": ["elasticsearch", "influxdb", "clickhouse"]
+    },
+    {
+      "id": "encoding_services",
+      "description": "Monolith first; encoding sizes JSON 81B vs Protobuf 33B vs Avro 32B; REST, gRPC, Kafka",
+      "patterns": ["81", "33", "32", "grpc"]
+    }
+  ]
+}

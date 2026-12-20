@@ -1,0 +1,11 @@
+{
+  "id": "04_negative_noise",
+  "title": "20s Synthetic Silence and Low Pink Noise (Guard-Rail Negative Case)",
+  "source_url": "local:generate_audio.sh",
+  "mode": "video",
+  "source_language": "pt",
+  "summary_language": "pt",
+  "expects_rejection": true,
+  "expected_terms": [],
+  "expected_facts": []
+}

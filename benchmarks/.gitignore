@@ -1,0 +1,8 @@
+# Ignore downloaded audio/video and per-run artifacts
+runs/
+cases/*/input.*
+cases/*/*.wav
+cases/*/*.mp3
+cases/*/*.mp4
+cases/*/*.m4a
+cases/*/*.webm
