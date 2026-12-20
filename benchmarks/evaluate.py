@@ -19,7 +19,7 @@ VALID_VERDICTS = ("pending", "accept", "minor_edit", "reject")
 
 LEAKED_TAG_RE = re.compile(r"<<<[^>]+>>>|</?think>", re.IGNORECASE)
 WORD_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
-EMPTY_MARKER_RE = re.compile(r"nenhuma registrada\.?", re.IGNORECASE)
+EMPTY_MARKER_RE = re.compile(r"nenhum[a]?\s+(?:.+\s+)?registrad[oa]\.?", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -175,11 +175,15 @@ def compute_term_recall(
     expected_terms: tuple[str, ...],
     transcript_text: str,
 ) -> tuple[float | None, tuple[str, ...]]:
-    """Checks case-insensitive presence of expected domain terms in cleaned transcript text."""
+    """Checks case-insensitive word-boundary presence of expected domain terms in cleaned transcript text."""
     if not expected_terms:
         return None, ()
     cleaned_lower = clean_srt_for_prompt(transcript_text).lower()
-    missing = tuple(term for term in expected_terms if term.lower() not in cleaned_lower)
+    missing = tuple(
+        term
+        for term in expected_terms
+        if not re.search(rf"(?<!\w){re.escape(term.lower())}(?!\w)", cleaned_lower)
+    )
     matched = len(expected_terms) - len(missing)
     return matched / len(expected_terms), missing
 
@@ -197,6 +201,15 @@ def _parse_markdown_sections(summary_text: str) -> dict[str, str]:
     return {header: "\n".join(lines).strip() for header, lines in sections.items()}
 
 
+def _extract_meaningful_lines(body: str) -> list[str]:
+    meaningful: list[str] = []
+    for line in body.splitlines():
+        cleaned = line.strip("*-• \t")
+        if cleaned and not EMPTY_MARKER_RE.fullmatch(cleaned):
+            meaningful.append(cleaned)
+    return meaningful
+
+
 def check_summary_structure(summary_text: str, mode: str) -> StructuralCheckResult:
     """Validates required section headers, leaked delimiter/think tags, and empty sections."""
     expected_headers = MEETING_CONFIG.sections if mode == "meeting" else VIDEO_CONFIG.sections
@@ -211,12 +224,7 @@ def check_summary_structure(summary_text: str, mode: str) -> StructuralCheckResu
         body = present_lower.get(header.lower())
         if body is None:
             continue
-        meaningful_lines = [
-            line.strip("*-• \t")
-            for line in body.splitlines()
-            if line.strip() and not EMPTY_MARKER_RE.fullmatch(line.strip("*-• \t"))
-        ]
-        if not meaningful_lines:
+        if not _extract_meaningful_lines(body):
             empty_sections.append(header)
 
     passed = not missing_headers and not leaked_tags and not empty_sections
@@ -255,12 +263,7 @@ def check_negative_rejection(summary_text: str | None, metadata: dict[str, Any])
         return bool(EMPTY_MARKER_RE.search(summary_text)) or len(summary_text.split()) <= 5
 
     for body in sections.values():
-        meaningful = [
-            line.strip("*-• \t")
-            for line in body.splitlines()
-            if line.strip() and not EMPTY_MARKER_RE.fullmatch(line.strip("*-• \t"))
-        ]
-        if meaningful:
+        if _extract_meaningful_lines(body):
             return False
 
     summary_words = metadata.get("word_counts", {}).get("summary_words")
@@ -538,6 +541,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.case is None:
         parser.error("--case is required unless --report is specified.")
+    if args.run_dir is not None and not args.run_dir.is_dir():
+        parser.error(f"--run-dir does not exist or is not a directory: {args.run_dir}")
+    for flag_name, path_val in (
+        ("--transcript", args.transcript),
+        ("--summary", args.summary),
+        ("--metadata", args.metadata),
+    ):
+        if path_val is not None and not path_val.is_file():
+            parser.error(f"{flag_name} does not exist or is not a file: {path_val}")
 
     case = load_case(args.case)
     transcript_path, summary_path, metadata_path = _discover_run_artifacts(

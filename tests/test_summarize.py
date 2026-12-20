@@ -520,3 +520,10 @@ def test_review_avoids_prefix_doubling_and_markdown_leak() -> None:
     assert "****" not in result
     assert "**Martin Kleppmann**" in result
     assert "Dr. João Silva" in result
+
+
+def test_is_valid_entity_replacement_rejects_distinct_people_in_multi_word_names() -> None:
+    from clerk.summarize import _is_valid_entity_replacement
+
+    assert _is_valid_entity_replacement("Professor João Miguel", "Professor João Regis") is False
+    assert _is_valid_entity_replacement("Professor João Silv", "Professor João Silva") is True

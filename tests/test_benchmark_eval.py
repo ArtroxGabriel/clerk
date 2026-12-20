@@ -43,6 +43,14 @@ def test_compute_term_recall() -> None:
     assert missing == ("ClickHouse",)
     assert ev.compute_term_recall((), "any text") == (None, ())
 
+    # Short terms must not match inside unrelated words
+    wb_recall, wb_missing = ev.compute_term_recall(
+        ("Git", "REST", "AWS"),
+        "Interesting digital laws do not mention version control or cloud APIs.",
+    )
+    assert wb_recall == 0.0
+    assert wb_missing == ("Git", "REST", "AWS")
+
 
 def test_check_summary_structure_valid_and_invalid() -> None:
     valid_video = (
@@ -59,28 +67,43 @@ def test_check_summary_structure_valid_and_invalid() -> None:
 
     broken_video = (
         "<think>reasoning</think>\n"
-        "## Resumo geral\n* <<<TRANSCRIPT>>> leak\n"
-        "## Principais tópicos\n* Nenhuma registrada.\n"
+        "## Resumo geral\n* Nenhum resumo geral registrado.\n"
+        "## Principais tópicos\n* <<<TRANSCRIPT>>> leak\n"
+        "## Momentos importantes\n*\n---\n"
     )
     bad = ev.check_summary_structure(broken_video, mode="video")
     assert bad.passed is False
-    assert "Momentos importantes" in bad.missing_headers
+    assert "Conclusões ou mensagens finais" in bad.missing_headers
     assert "<think>" in bad.leaked_tags
     assert "<<<TRANSCRIPT>>>" in bad.leaked_tags
-    assert "Principais tópicos" in bad.empty_sections
+    assert "Resumo geral" in bad.empty_sections
+    assert "Momentos importantes" in bad.empty_sections
+
+    valid_meeting = (
+        "## Contexto\n* Reunião semanal\n"
+        "## Pauta e discussões\n* Escopo\n"
+        "## Decisões\n* Aprovado\n"
+        "## Encaminhamentos\n* Ana envia docs\n"
+        "## Pendências\n* Orçamento\n"
+    )
+    assert ev.check_summary_structure(valid_meeting, mode="meeting").passed is True
 
 
 def test_check_negative_rejection() -> None:
     assert ev.check_negative_rejection(None, {}) is True
     assert ev.check_negative_rejection("", {}) is True
-    empty_ata = "## Resumo geral\n* Nenhuma registrada.\n## Principais tópicos\n* Nenhuma registrada.\n"
+    empty_ata = "## Resumo geral\n* Nenhum resumo geral registrado.\n## Principais tópicos\n* Nenhuma registrada.\n"
     assert ev.check_negative_rejection(empty_ata, {"word_counts": {"summary_words": 10}}) is True
     hallucinated = "## Resumo geral\n* O palestrante discutiu arquitetura de microsserviços.\n"
     assert ev.check_negative_rejection(hallucinated, {"word_counts": {"summary_words": 12}}) is False
 
 
-def test_case_01_gold_summary_scores_perfectly() -> None:
-    case_dir = REPO_ROOT / "benchmarks" / "cases" / "01_en_tech_multichunk"
+@pytest.mark.parametrize(
+    "case_name",
+    ["01_en_tech_multichunk", "03_short_single_chunk", "05_en_tech_multichunk_en"],
+)
+def test_case_gold_summary_scores_perfectly(case_name: str) -> None:
+    case_dir = REPO_ROOT / "benchmarks" / "cases" / case_name
     case = ev.load_case(case_dir)
     result, summary_text = ev.evaluate_run(
         case=case,
@@ -98,6 +121,17 @@ def test_case_01_gold_summary_scores_perfectly() -> None:
     scorecard = ev.render_scorecard(case, result, summary_text)
     assert "Benchmark Scorecard" in scorecard
     assert "Hybrid Judge Prompt" in scorecard
+
+
+def test_main_rejects_missing_run_dir_and_explicit_paths(tmp_path: Path) -> None:
+    case_dir = REPO_ROOT / "benchmarks" / "cases" / "04_negative_noise"
+    with pytest.raises(SystemExit) as exc_dir:
+        ev.main(["--case", str(case_dir), "--run-dir", str(tmp_path / "does_not_exist")])
+    assert exc_dir.value.code == 2
+
+    with pytest.raises(SystemExit) as exc_sum:
+        ev.main(["--case", str(case_dir), "--summary", str(tmp_path / "missing.md")])
+    assert exc_sum.value.code == 2
 
 
 def test_append_result_and_format_report_rejection_rate(tmp_path: Path) -> None:
