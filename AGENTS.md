@@ -30,7 +30,7 @@ clerk/
 │   ├── README.md               # Benchmark workflow, metrics & golden-case guide
 │   ├── evaluate.py             # Deterministic scorer (WER, terms, structure, facts), scorecard & JSONL ledger
 │   ├── results.jsonl           # Append-only cross-commit benchmark ledger (tracked via --report)
-│   └── cases/                  # Golden reference cases (01 multi-chunk EN->PT, 03 single-chunk PT, 04 negative noise)
+│   └── cases/                  # Golden reference cases (01/05 multi-chunk, 03 single-chunk PT, 04 negative noise)
 ├── docker-compose.yaml         # Local Ollama service & CPU default model auto-pull
 ├── docker-compose.gpu.yaml     # NVIDIA GPU override for Ollama service & GPU model auto-pull
 ├── pyproject.toml              # Project configuration, dependencies, CLI entrypoint & scripts
