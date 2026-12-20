@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from .backends import (
     DEFAULT_LLM_MODEL,
@@ -283,20 +285,86 @@ def _consolidate_sections(
     return "\n\n".join(f"## {sec}\n{summaries[sec]}" for sec in config.sections).strip()
 
 
+_ENTITY_CANDIDATE_PATTERN = re.compile(
+    r"\b[A-ZÀ-Ý][A-Za-zÀ-ÿ]+(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ]+)*\b"
+)
+_NON_REPLACEMENT_CANONICALS = frozenset(
+    {
+        "none",
+        "n/a",
+        "na",
+        "no change",
+        "unchanged",
+        "no correction",
+        "no correction needed",
+        "no variant",
+        "no variant found",
+        "same",
+        "keep",
+        "nenhum",
+        "nenhuma",
+        "ninguem",
+    }
+)
+_MIN_ENTITY_SIMILARITY = 0.72
+_MIN_TOKEN_SIMILARITY = 0.65
+
+
+def _normalize_for_similarity(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return stripped.lower().strip()
+
+
+def _is_valid_entity_replacement(wrong: str, canonical: str) -> bool:
+    """Validates that an LLM-proposed Stage-3 replacement is a real phonetic variant."""
+    if not wrong or not canonical or len(wrong) < 3:
+        return False
+    if wrong.lower() == canonical.lower():
+        return False
+    # Only reconcile proper names, organizations, or acronyms (never pure lowercase words)
+    if not any(ch.isupper() for ch in wrong):
+        return False
+    # Reject LLM parenthetical meta-commentary such as "(NONE)" or "(no correction needed)"
+    if any(ch in canonical or ch in wrong for ch in ("(", ")")):
+        return False
+    norm_wrong = _normalize_for_similarity(wrong)
+    norm_canonical = _normalize_for_similarity(canonical)
+    if not norm_wrong or not norm_canonical or norm_canonical in _NON_REPLACEMENT_CANONICALS:
+        return False
+    if max(len(norm_wrong), len(norm_canonical)) > 2 * min(len(norm_wrong), len(norm_canonical)):
+        return False
+    if SequenceMatcher(None, norm_wrong, norm_canonical).ratio() < _MIN_ENTITY_SIMILARITY:
+        return False
+    # For multi-word/hyphenated names, ensure differing tokens themselves are phonetically close
+    wrong_tokens = [t for t in re.split(r"[\s-]+", norm_wrong) if t]
+    canon_tokens = [t for t in re.split(r"[\s-]+", norm_canonical) if t]
+    if len(wrong_tokens) == len(canon_tokens) and len(wrong_tokens) > 1:
+        diff_pairs = [(w, c) for w, c in zip(wrong_tokens, canon_tokens, strict=True) if w != c]
+        if any(SequenceMatcher(None, w, c).ratio() < _MIN_TOKEN_SIMILARITY for w, c in diff_pairs):
+            return False
+    return True
+
+
 def _extract_candidate_entities(text: str) -> str:
-    """Extracts sorted unique mid-sentence capitalized names and titles with frequency counts."""
+    """Extracts sorted unique mid-sentence capitalized names and entities with frequency counts."""
     lines = [
         re.sub(r"^[*+-]\s*(?:\*\*[^*]+\*\*|\[[^\]]+\]:?|[A-ZÀ-Ý][a-zà-ÿ]+:)?\s*", "", line)
         for line in text.splitlines()
         if not line.startswith("#")
     ]
     body = "\n".join(lines)
-    matches = re.findall(
-        r"(?<!^)\b(?:[Pp]rofessor(?:a)?\s+[A-ZÀ-Ý][a-zà-ÿ]+|[Dd]r(?:a)?\.?\s+[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+)*|[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+)*)\b",
-        body,
-        re.MULTILINE,
-    )
-    counts: Counter[str] = Counter(m.strip() for m in matches if len(m.strip()) >= 4)
+    counts: Counter[str] = Counter()
+    for match in _ENTITY_CANDIDATE_PATTERN.finditer(body):
+        entity = match.group(0).strip()
+        if len(entity) < 4:
+            continue
+        if " " not in entity:
+            # Skip single capitalized words at line/sentence starts to avoid flooding REVIEW_PROMPT
+            prefix = body[: match.start()].rstrip(" \"'([{\u2014\u2013-")
+            if not prefix or prefix[-1] in "\n.!?:;":
+                continue
+        counts[entity] += 1
     sorted_items = sorted(counts.items(), key=lambda x: x[0].lower())
     return "\n".join(f"- {name} ({count}x)" for name, count in sorted_items)
 
@@ -336,7 +404,7 @@ def _review_consolidated_summary(
             continue
         for wrong in re.split(r"\s*[,;/]\s*", lhs):
             wrong_clean = re.sub(r"\s*\(\d+x\)$", "", wrong.strip(" `'\""))
-            if wrong_clean and wrong_clean.lower() != canonical.lower() and len(wrong_clean) >= 3:
+            if _is_valid_entity_replacement(wrong_clean, canonical):
                 updated = re.sub(rf"\b{re.escape(wrong_clean)}\b", canonical, updated, flags=re.IGNORECASE)
     return updated
 
