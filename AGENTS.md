@@ -107,6 +107,7 @@ Always use the registered `uv` environment runners:
   - `01_en_tech_multichunk`: ~17m English System Design video (`v3yiCJl77U8`, 3,444 words) → PT-BR summary; tests multi-chunk Stage 1 + Stage 2 consolidation and entity reconciliation.
   - `03_short_single_chunk`: ~10m PT-BR `Git // Dicionário do Programador` (`za5KWZ5pRag`, 1,690 words) → PT-BR summary; tests single-chunk Stage 1 summarization and PT-BR STT quirks.
   - `04_negative_noise`: 20s deterministic silence + low pink-noise WAV (`generate_audio.sh`); tests guard-rail rejection (`expects_rejection: true`). When chaining `clerk` with `evaluate.py` on Case 04, use `|| true` because Whisper/VAD is expected to abort with `empty transcript`.
+  - `05_en_tech_multichunk_en`: Same 17m English System Design video (`v3yiCJl77U8`) summarized in English (`en` → `en`) to isolate multi-chunk consolidation/review behavior from cross-lingual (`en` → `pt`) translation effects.
 - **Hybrid Scoring**: `benchmarks/evaluate.py` runs deterministic checks offline and emits `<run_dir>/scorecard.md` with an atomic fact checklist and copy-pasteable Judge Prompt for manual or subagent semantic review. See [benchmarks/README.md](benchmarks/README.md) for full usage.
 
 ### 🏗️ Architecture & Operation

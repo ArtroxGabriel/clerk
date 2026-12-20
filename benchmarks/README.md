@@ -9,6 +9,7 @@ A lightweight, repeatable hybrid evaluation suite to quantify whether changes to
 | `01_en_tech_multichunk` | 17m English System Design video (`v3yiCJl77U8`) | `en` -> `pt` | `video` | Multi-chunk Stage 1 + Stage 2 consolidation, high factual density, numbers, phonetic entity reconciliation |
 | `03_short_single_chunk` | 10m PT-BR `Git // Dicionário do Programador` (`za5KWZ5pRag`, 1,690 words) | `pt` -> `pt` | `video` | Single-chunk Stage 1 summarization and PT-BR STT accuracy |
 | `04_negative_noise` | 20s synthetic silence/noise WAV | `pt` | `video` | Guard-rail rejection (`is_meaningful_transcript`), ensuring zero hallucinated summaries |
+| `05_en_tech_multichunk_en` | 17m English System Design video (`v3yiCJl77U8`, same as Case 01) | `en` -> `en` | `video` | Isolates multi-chunk Stage 1 + Stage 2 consolidation from cross-lingual (`en` -> `pt`) translation degradation |
 
 *(Case `02_pt_meeting_ata` is reserved for a future non-NDA / synthetic PT-BR meeting recording.)*
 
