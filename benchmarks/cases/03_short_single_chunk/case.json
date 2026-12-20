@@ -1,29 +1,77 @@
 {
   "id": "03_short_single_chunk",
-  "title": "Short PT-BR Tech Explanation (2-5 min single-chunk template)",
-  "status": "template",
-  "source_url": "",
-  "candidate_videos": [
-    {
-      "title": "API // Dicionário do Programador",
-      "channel": "Código Fonte TV",
-      "search_hint": "yt-dlp \"ytsearch1:API Dicionário do Programador Código Fonte TV\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
-    },
-    {
-      "title": "Git // Dicionário do Programador",
-      "channel": "Código Fonte TV",
-      "search_hint": "yt-dlp \"ytsearch1:Git Dicionário do Programador Código Fonte TV\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
-    },
-    {
-      "title": "O mínimo que você precisa saber sobre Docker!",
-      "channel": "Diolinux",
-      "search_hint": "yt-dlp \"ytsearch1:O mínimo que você precisa saber sobre Docker Diolinux\" --print \"%(webpage_url)s | %(duration_string)s | %(title)s\""
-    }
-  ],
+  "title": "Git // Dicionário do Programador (Código Fonte TV)",
+  "source_url": "https://www.youtube.com/watch?v=za5KWZ5pRag",
   "mode": "video",
   "source_language": "pt",
   "summary_language": "pt",
   "expects_rejection": false,
-  "expected_terms": [],
-  "expected_facts": []
+  "expected_terms": [
+    "Git",
+    "Linus Torvalds",
+    "Linux",
+    "Bitkeeper",
+    "SVN",
+    "Mercurial",
+    "Bazaar",
+    "branch",
+    "commit",
+    "merge",
+    "pull request",
+    "GitHub",
+    "GitLab",
+    "BitBucket"
+  ],
+  "expected_facts": [
+    {
+      "id": "git_definition",
+      "description": "Git is a distributed version control system that records source code changes and avoids overwriting work (unlike FTP)",
+      "patterns": ["controle de vers[aã]o distribu[ií]do", "ftp|sobrescrev"]
+    },
+    {
+      "id": "linus_bitkeeper_origin",
+      "description": "Created by Linus Torvalds (creator of Linux) after dissatisfaction with BitKeeper license changes",
+      "patterns": ["linus torvalds", "linux", "bitkeeper"]
+    },
+    {
+      "id": "centralized_vs_distributed",
+      "description": "Compares centralized systems (SVN, CVS — lower performance, requires being online) vs distributed Git (full local copy, works offline)",
+      "patterns": ["svn", "centralizad", "offline"]
+    },
+    {
+      "id": "distributed_alternatives",
+      "description": "Mentions other distributed alternatives like Mercurial and Bazaar (less popular)",
+      "patterns": ["mercurial", "bazaar"]
+    },
+    {
+      "id": "branches_and_workflow",
+      "description": "Explains branches (ramificações independentes), commits with objective descriptions, merging into master, and pull requests for open source",
+      "patterns": ["branch", "master", "pull request"]
+    },
+    {
+      "id": "core_git_commands",
+      "description": "Lists core Git commands: init, clone, add (stage area), commit, pull, push, merge, log",
+      "patterns": ["init", "clone", "stag(?:e|ing)", "push", "log"]
+    },
+    {
+      "id": "git_vs_github",
+      "description": "Distinguishes Git (versioning system) from GitHub (remote repository hosting platform and developer social network)",
+      "patterns": ["github", "plataforma|hosped"]
+    },
+    {
+      "id": "other_hosting_platforms",
+      "description": "Mentions alternative Git hosting platforms: GitLab and BitBucket",
+      "patterns": ["gitlab", "bitbucket"]
+    },
+    {
+      "id": "open_source_impact",
+      "description": "Highlights Git's key role in open source collaboration and career relevance for developers",
+      "patterns": ["open source", "colabora|comunidade"]
+    },
+    {
+      "id": "sponsor_and_example",
+      "description": "Mentions HostGator partnership (50% discount / open jobs) or the channel's JavaScript tic-tac-toe (jogo da velha) repo on GitHub",
+      "patterns": ["hostgator|jogo da velha"]
+    }
+  ]
 }
