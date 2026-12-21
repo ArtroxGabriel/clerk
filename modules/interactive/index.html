@@ -1307,7 +1307,7 @@
 <h2 id="srt-search-engine-srcclerksrt_searchpy">🔍 SRT Search Engine (<code>src/clerk/srt_search.py</code>)</h2>
 <ol>
 <li><strong>Keyword Extraction (<code>extract_search_keywords(user_message, max_keywords=8)</code>)</strong>: Tokenizes words <code>&gt;= 3</code> characters, drops Portuguese/English <code>STOPWORDS</code> (e.g. <code>que</code>, <code>sobre</code>, <code>adicione</code>, <code>falou</code>, <code>the</code>, <code>for</code>), and prioritizes capitalized/numeric tokens ahead of regular terms up to <code>max_keywords</code>.</li>
-<li><strong>Line-Number Lookup (<code>find_matching_lines(srt_path, pattern)</code>)</strong>: Runs <code>rg -n -i --no-heading --color=never -e &lt;pattern&gt; &lt;srt_path&gt;</code>, falling back to <code>grep -n -i -E -e &lt;pattern&gt; &lt;srt_path&gt;</code>, and finally pure Python <code>re.search(..., re.IGNORECASE)</code>.</li>
+<li><strong>Line-Number Lookup (<code>find_matching_lines(srt_path, pattern)</code>)</strong>: Runs a single-pass, case-insensitive native Rust regex search (<code>clerk._core</code> / <code>rust/src/srt.rs</code>), automatically falling back to literal escaped matching on invalid regex patterns.</li>
 <li><strong>Block Parsing &amp; Windowing (<code>parse_srt_blocks</code>, <code>search_srt_file</code>)</strong>: Parses <code>.srt</code> blocks into line-indexed <code>SrtBlock</code> objects, expands each hit by <code>±window</code> neighboring blocks (<code>window=1</code>), merges overlapping/adjacent intervals, ranks windows by query term frequency, and returns up to <code>max_results=6</code> <code>SrtMatchWindow</code> citations (<code>[HH:MM:SS -&gt; HH:MM:SS] text</code>).</li>
 </ol>
 <hr />
@@ -1350,7 +1350,7 @@
 <td><code>SearchSrtModal</code></td>
 <td><code>s</code> / <code>/</code></td>
 <td><code>None</code></td>
-<td>Interactive <code>rg</code> / <code>grep</code> / Python search over companion <code>.srt</code> with Vim-scrollable timestamped citations.</td>
+<td>Interactive native Rust (<code>clerk._core</code>) search over companion <code>.srt</code> with Vim-scrollable timestamped citations.</td>
 </tr>
 <tr>
 <td><code>ConsolidateModal</code></td>
@@ -1403,7 +1403,7 @@
 </tr>
 <tr>
 <td><code>s</code> / <code>/</code></td>
-<td>Search SRT transcript via <code>rg</code> / <code>grep</code> / Python</td>
+<td>Search SRT transcript via native Rust engine (<code>clerk._core</code>)</td>
 <td>Requires <code>.srt</code></td>
 </tr>
 <tr>
@@ -1525,7 +1525,7 @@
 <td><code>find_matching_lines</code></td>
 <td><code>srt_path: Path, pattern: str</code></td>
 <td><code>set[int]</code></td>
-<td>Finds matching 1-based line numbers using <code>rg</code> $\rightarrow$ <code>grep</code> $\rightarrow$ Python <code>re</code>.</td>
+<td>Finds matching 1-based line numbers using the native Rust engine (<code>clerk._core</code>).</td>
 </tr>
 <tr>
 <td><code>search_srt_file</code></td>

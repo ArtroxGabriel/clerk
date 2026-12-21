@@ -1136,7 +1136,7 @@
     YT --&gt;|".srt Fast-Path"| D
     D --&gt; E["Outputs (_ata.md / _resume.md, _metadata.json, .srt) + optional --consolidate"]
     E -.-&gt;|"--experimental -i or --experimental &lt;file&gt;.md"| F["Optional Textual TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
-    C -.-&gt;|"rg / grep SRT Excerpts"| F</code></pre>
+    C -.-&gt;|"Native Rust SRT Excerpts"| F</code></pre>
 <ol>
 <li><strong>Step 0 · Preflight Healthcheck</strong>: Verifies only the dependencies required by your resolved options (<code>yt-dlp</code>, <code>ffmpeg</code>, writable output dir, CUDA GPU, Ollama reachability/model readiness, and SRT search engine; bypass with <code>--skip-healthcheck</code>).</li>
 <li><strong>Stage 1 · Audio Extraction &amp; YouTube Fast-Path</strong>: Uses <code>yt-dlp</code> to fetch existing YouTube subtitles (<code>.srt</code>) directly when available (unless <code>--force</code> or <code>--transcribe-only</code> is set), falling back to downloading audio or extracting local media into 16kHz mono PCM <code>.wav</code> via <code>ffmpeg</code>.</li>
@@ -1208,7 +1208,7 @@
 <tr>
 <td><strong>Interactive TUI &amp; SRT Search</strong> <em>(Experimental: <code>--experimental</code>)</em></td>
 <td><a href="modules/interactive/"><code>src/clerk/interactive.py</code></a></td>
-<td>Full-screen Textual TUI (<code>src/clerk/tui.py</code>), scoped single-section LLM refinement, full Ata re-generation, <code>rg</code> $\rightarrow$ <code>grep</code> $\rightarrow$ Python <code>.srt</code> block search (<code>src/clerk/srt_search.py</code>), diff confirmation, and Undo.</td>
+<td>Full-screen Textual TUI (<code>src/clerk/tui.py</code>), scoped single-section LLM refinement, full Ata re-generation, native Rust <code>.srt</code> block search (<code>clerk._core</code> via <code>src/clerk/srt_search.py</code>), diff confirmation, and Undo.</td>
 </tr>
 </tbody>
 </table>

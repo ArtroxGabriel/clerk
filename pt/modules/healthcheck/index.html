@@ -1201,7 +1201,7 @@
     J -- "não transcribe_only" --&gt; K["GET Ollama /api/tags e verificar modelo"]
     J -- Não --&gt; L{"interactive ou interactive_only?"}
     K --&gt; L
-    L -- Sim --&gt; M["Verificar motor de busca SRT (rg / grep / Python)"]
+    L -- Sim --&gt; M["Informar motor nativo em Rust de busca SRT (clerk._core)"]
     L -- Não --&gt; N["Retornar HealthCheckReport"]
     M --&gt; N</code></pre>
 <blockquote>
@@ -1253,7 +1253,7 @@
 <td><strong>Motor de Busca SRT</strong></td>
 <td><code>_check_srt_search_engine()</code></td>
 <td><code>cfg.interactive or cfg.interactive_only</code></td>
-<td>Sempre <strong>Pass</strong>: informa <code>rg</code>, <code>grep</code> ou <code>Python fallback</code> quando nenhum dos dois binários está no <code>PATH</code>.</td>
+<td>Sempre <strong>Pass</strong>: informa <code>Using native Rust engine (clerk._core)</code>.</td>
 </tr>
 </tbody>
 </table>

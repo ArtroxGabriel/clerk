@@ -1307,7 +1307,7 @@
 <h2 id="motor-de-busca-srt-srcclerksrt_searchpy">🔍 Motor de Busca SRT (<code>src/clerk/srt_search.py</code>)</h2>
 <ol>
 <li><strong>Extração de Palavras-Chave (<code>extract_search_keywords(user_message, max_keywords=8)</code>)</strong>: Tokeniza palavras com <code>&gt;= 3</code> caracteres, descarta <code>STOPWORDS</code> em português/inglês (ex.: <code>que</code>, <code>sobre</code>, <code>adicione</code>, <code>falou</code>, <code>the</code>, <code>for</code>) e prioriza tokens capitalizados/numéricos antes de termos comuns até <code>max_keywords</code>.</li>
-<li><strong>Busca por Número de Linha (<code>find_matching_lines(srt_path, pattern)</code>)</strong>: Executa <code>rg -n -i --no-heading --color=never -e &lt;pattern&gt; &lt;srt_path&gt;</code>, recorrendo a <code>grep -n -i -E -e &lt;pattern&gt; &lt;srt_path&gt;</code> e, por fim, a <code>re.search(..., re.IGNORECASE)</code> em Python puro.</li>
+<li><strong>Busca por Número de Linha (<code>find_matching_lines(srt_path, pattern)</code>)</strong>: Executa busca regex case-insensitive nativa em Rust em passagem única (<code>clerk._core</code> / <code>rust/src/srt.rs</code>), recorrendo automaticamente à correspondência literal escapada para padrões regex inválidos.</li>
 <li><strong>Análise de Blocos e Janelamento (<code>parse_srt_blocks</code>, <code>search_srt_file</code>)</strong>: Analisa blocos <code>.srt</code> em objetos <code>SrtBlock</code> indexados por linha, expande cada ocorrência por <code>±window</code> blocos vizinhos (<code>window=1</code>), mescla intervalos sobrepostos/adjacentes, ordena janelas por frequência dos termos buscados e retorna até <code>max_results=6</code> citações <code>SrtMatchWindow</code> (<code>[HH:MM:SS -&gt; HH:MM:SS] text</code>).</li>
 </ol>
 <hr />
@@ -1350,7 +1350,7 @@
 <td><code>SearchSrtModal</code></td>
 <td><code>s</code> / <code>/</code></td>
 <td><code>None</code></td>
-<td>Busca interativa via <code>rg</code> / <code>grep</code> / Python no <code>.srt</code> complementar com citações com timestamps roláveis no estilo Vim.</td>
+<td>Busca interativa nativa em Rust (<code>clerk._core</code>) no <code>.srt</code> complementar com citações com timestamps roláveis no estilo Vim.</td>
 </tr>
 <tr>
 <td><code>ConsolidateModal</code></td>
@@ -1403,7 +1403,7 @@
 </tr>
 <tr>
 <td><code>s</code> / <code>/</code></td>
-<td>Buscar na transcrição SRT via <code>rg</code> / <code>grep</code> / Python</td>
+<td>Buscar na transcrição SRT via motor nativo em Rust (<code>clerk._core</code>)</td>
 <td>Requer <code>.srt</code></td>
 </tr>
 <tr>
@@ -1525,7 +1525,7 @@
 <td><code>find_matching_lines</code></td>
 <td><code>srt_path: Path, pattern: str</code></td>
 <td><code>set[int]</code></td>
-<td>Encontra números de linha correspondentes (base 1) usando <code>rg</code> $\rightarrow$ <code>grep</code> $\rightarrow$ <code>re</code> do Python.</td>
+<td>Encontra números de linha correspondentes (base 1) usando o motor nativo em Rust (<code>clerk._core</code>).</td>
 </tr>
 <tr>
 <td><code>search_srt_file</code></td>
