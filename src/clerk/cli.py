@@ -128,13 +128,22 @@ def _prepare_input_target(cfg: ResolvedConfig) -> tuple[Path, Path | None, bool]
         return Path(cfg.target), None, cfg.summarize_only
 
     t0 = time.perf_counter()
-    sub_file = None if (cfg.force or cfg.transcribe_only) else download_youtube_subtitles(cfg.target, language=cfg.language)
+    try_subtitles = not (cfg.force or cfg.transcribe_only)
+    sub_file = download_youtube_subtitles(cfg.target, language=cfg.language) if try_subtitles else None
     if sub_file and sub_file.exists():
-        logger.info("YouTube subtitles fetched in %.2fs (skipping Whisper)", time.perf_counter() - t0)
+        elapsed = time.perf_counter() - t0
+        logger.info("YouTube subtitles fetched in %.2fs (skipping Whisper)", elapsed)
+        get_console().print(f"[bold green]✓[/bold green] YouTube subtitles fetched (skipping faster-whisper) [dim]({elapsed:.2f}s)[/dim]")
         cfg.output_dir.mkdir(parents=True, exist_ok=True)
         persisted_srt = cfg.output_dir / sub_file.name
         shutil.copy2(sub_file, persisted_srt)
         return persisted_srt, sub_file, True
+
+    if try_subtitles:
+        logger.warning("No YouTube subtitles available for %s; falling back to faster-whisper (%s)", cfg.target, cfg.whisper_model)
+        get_console().print(
+            f"[bold yellow]⚠[/bold yellow] No YouTube subtitles available — downloading audio and falling back to faster-whisper ([cyan]{cfg.whisper_model}[/cyan])"
+        )
 
     temp_file = download_youtube_audio(cfg.target)
     logger.info("YouTube audio download completed in %.2fs", time.perf_counter() - t0)
@@ -317,18 +326,18 @@ def main(
     experimental: bool = typer.Option(
         False,
         "--experimental",
-        help="Enable experimental features (required for interactive Ata refinement mode).",
+        help="Enable experimental features not yet in the main workflow.",
     ),
     interactive: bool = typer.Option(
         False,
         "--interactive",
         "-i",
-        help="[Experimental: requires --experimental] Launch interactive Ata/summary refinement session with SRT grounding.",
+        help="Launch interactive Ata/summary refinement TUI with SRT grounding.",
     ),
     srt: Path | None = typer.Option(
         None,
         "--srt",
-        help="[Experimental: requires --experimental] Path to companion .srt file for interactive grounding.",
+        help="Path to companion .srt file for interactive grounding.",
     ),
     context: str | None = typer.Option(
         None,

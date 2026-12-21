@@ -571,22 +571,31 @@ def test_cli_recovery_retries_with_resume(tmp_path: Path) -> None:
 
 
 
-def test_cli_interactive_flag_requires_experimental_flag(tmp_path: Path) -> None:
+def test_cli_interactive_flag_works_without_experimental_flag(tmp_path: Path) -> None:
     input_file = tmp_path / "sample.mp3"
     input_file.write_text("mock audio content")
+    summary_file = tmp_path / "sample_ata.md"
+    summary_file.write_text("## Contexto\n* Reunião.\n")
 
-    result = runner.invoke(app, [str(input_file), "-i"])
-    assert result.exit_code == 1
-    assert "--experimental" in result.output
+    with (
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {"timings": {}, "models": {}, "word_counts": {}})),
+        patch("clerk.cli.run_interactive_session") as mock_interactive,
+    ):
+        result = runner.invoke(app, [str(input_file), "-i"])
+
+    assert result.exit_code == 0
+    mock_interactive.assert_called_once()
 
 
-def test_cli_md_target_requires_experimental_flag(tmp_path: Path) -> None:
+def test_cli_md_target_works_without_experimental_flag(tmp_path: Path) -> None:
     summary_file = tmp_path / "reuniao_ata.md"
     summary_file.write_text("## Contexto\n* Ata existente.\n")
 
-    result = runner.invoke(app, [str(summary_file)])
-    assert result.exit_code == 1
-    assert "--experimental" in result.output
+    with patch("clerk.cli.run_interactive_session") as mock_interactive:
+        result = runner.invoke(app, [str(summary_file)])
+
+    assert result.exit_code == 0
+    mock_interactive.assert_called_once()
 
 
 def test_cli_interactive_flag_launches_session_after_pipeline(tmp_path: Path) -> None:
@@ -800,3 +809,22 @@ def test_cli_version_flag() -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
     assert f"clerk {__version__}" in result.output
+
+
+def test_cli_youtube_missing_subtitles_warns_whisper_fallback(tmp_path: Path) -> None:
+    downloaded = tmp_path / "video.m4a"
+    downloaded.write_bytes(b"audio")
+    summary_file = tmp_path / "video_resume.md"
+    summary_file.write_text("## Resumo geral\n* Ok.\n", encoding="utf-8")
+
+    with (
+        patch("clerk.cli.download_youtube_subtitles", return_value=None),
+        patch("clerk.cli.download_youtube_audio", return_value=downloaded),
+        patch("clerk.cli.run_pipeline", return_value=(None, summary_file, {})),
+        patch("clerk.cli.is_gpu_available", return_value=False),
+    ):
+        result = runner.invoke(app, ["https://youtu.be/v3yiCJl77U8", "--output-dir", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "No YouTube subtitles available" in _clean_output(result.output)
+    assert "faster-whisper" in _clean_output(result.output)
