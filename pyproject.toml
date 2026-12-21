@@ -4,7 +4,7 @@ version = "3.0.0"
 description = "Local pipeline for transcription and meeting bullet points"
 readme = "README.md"
 authors = [{ name = "Gabrigas", email = "artroxgabriel@gmail.com" }]
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
     "av<19",
     "faster-whisper>=1.2.1",
@@ -54,7 +54,7 @@ addopts = "--cov=clerk --cov-report=term-missing --cov-fail-under=85"
 
 [tool.ruff]
 line-length = 120
-target-version = "py314"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]

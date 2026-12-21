@@ -31,7 +31,7 @@ graph TD
 
 ### Pré-requisitos
 
-* **Python >= 3.14**
+* **Python >= 3.12**
 * Gerenciador de pacotes **[uv](https://docs.astral.sh/uv/)**
 * **Toolchain Rust (`rustc` / `cargo`)** *(para compilar a extensão nativa PyO3 `clerk._core` via `maturin`)*
 * **FFmpeg** (`apt install ffmpeg` ou `brew install ffmpeg`)
