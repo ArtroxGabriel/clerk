@@ -1,8 +1,8 @@
-# Modules: `src/clerk/interactive.py`, `src/clerk/tui.py` & `src/clerk/srt_search.py`
+# Modules: `src/clerk/interactive.py`, `rust/src/tui/` & `src/clerk/srt_search.py`
 
-> **Experimental Feature**: Interactive Ata refinement is gated behind the `--experimental` CLI flag (`uv run clerk <target> --experimental -i` or `uv run clerk <file>_ata.md --experimental`).
+> **Main Workflow**: Interactive Ata refinement is launched directly via `-i` / `--interactive` (`uv run clerk <target> -i`) or by passing any `.md` target (`uv run clerk <file>_ata.md`).
 
-These modules power **Clerk v3.0's full-screen Textual TUI** and `.srt`-grounded refinement workflow. Instead of fragile free-form chat rewriting, interactive mode combines **100%-deterministic Python operations** (term find/replace and context persistence in [`context.py`](context.md)) with **scoped single-section LLM refinement** and **full re-summarization** using the same local Ollama backend.
+These modules power **Clerk's full-screen native Rust `ratatui` + `crossterm` TUI** (`clerk._core.run_tui`) and `.srt`-grounded refinement workflow. Instead of fragile free-form chat rewriting, interactive mode combines **100%-deterministic operations** (term find/replace and context persistence in [`context.py`](context.md), plus in-process Rust SRT search and inline word-level Myers diffs) with **scoped single-section LLM refinement** and **full re-summarization** using the same local Ollama backend.
 
 ---
 
@@ -12,7 +12,7 @@ These modules power **Clerk v3.0's full-screen Textual TUI** and `.srt`-grounded
 sequenceDiagram
     autonumber
     actor User
-    participant TUI as "ClerkRefineApp (tui.py)"
+    participant TUI as "ratatui TUI (rust/src/tui/)"
     participant INT as "interactive.py"
     participant SRT as "srt_search.py"
     participant LLM as "OllamaBackend"
@@ -45,9 +45,9 @@ sequenceDiagram
   - Extracts search keywords (`extract_search_keywords()`), queries the companion `.srt` (`search_srt_file()`), and builds a tightly scoped prompt (`build_section_refinement_prompt()`) containing `<<<MEETING_CONTEXT>>>`, `<<<CURRENT_SECTION>>>`, optional `<<<SRT_EXCERPTS>>>`, and `<<<INSTRUCTION>>>`.
   - Adapts prompt instructions via `is_small_cpu_model(model_name, is_gpu)` (detects small CPU models when `is_gpu=False` and none of `llama3`, `qwen`, `gemma`, `gpu`, `cuda`, `4b`, `7b`, `8b`, `14b`, `32b` match).
   - Parses bullet output (`_parse_bullet_lines()`) and stitches **only** the selected section back via `replace_ata_section()`, guaranteeing untouched sections cannot be dropped or altered.
-- **Full-Screen Textual TUI (`tui.py:ClerkRefineApp`)**:
+- **Full-Screen Native Rust TUI (`rust/src/tui/` via `clerk._core.run_tui`)**:
   - Requires a live interactive TTY (`sys.stdin.isatty() and sys.stdout.isatty()`); otherwise `run_interactive_session()` raises `RuntimeError`.
-  - Uses `CLERK_ANSI_THEME` (derived from Textual's `ansi-dark` with `ansi_magenta`/`ansi_cyan` accents and `ansi_default` screen background).
+  - Renders in alternate-screen raw mode via `crossterm` with a RAII `TerminalGuard` that guarantees terminal restoration on exit or panic, and highlights changed words inline in unified diffs (`similar::TextDiff::from_words`).
   - Runs LLM calls (`refine_single_section`, `regenerate_ata_with_context`) in background worker threads (`@work(thread=True)`) protected by an instance `_busy` guard so concurrent mutations are blocked while an inference request is in flight.
   - `UndoSnapshot` captures `(ata_text, srt_text, description, context_data)` so pressing `u` restores `.md`, `.srt` (if modified), and `<stem>_context.json` (if modified).
   - `run_interactive_session()` guarantees `active_backend.cleanup()` runs in `finally:` on exit.
@@ -56,7 +56,7 @@ sequenceDiagram
 
 ## 🔍 Companion `.srt` Discovery Order (`resolve_companion_srt`)
 
-When opening an existing `.md` summary with `--experimental` (or running `cli.py` post-pipeline without an explicit `--srt`), `resolve_companion_srt(summary_path, explicit_srt=None)` resolves the companion `.srt` in this exact order:
+When opening an existing `.md` summary (or running `cli.py` post-pipeline without an explicit `--srt`), `resolve_companion_srt(summary_path, explicit_srt=None)` resolves the companion `.srt` in this exact order:
 
 | Priority | Source Checked | Notes |
 |---|---|---|
@@ -75,7 +75,7 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 
 ---
 
-## 🪟 TUI Modal Screens (`src/clerk/tui.py`)
+## 🪟 TUI Modal Screens (`rust/src/tui/`)
 
 | Modal Class | Trigger Key | Result Type | Purpose |
 |---|---|---|---|
@@ -119,7 +119,7 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 | `refine_single_section` | `section_name, instruction, current_ata, *, srt_path, context, backend, language="pt", is_video=False, is_gpu=False, llm_model=DEFAULT_LLM_MODEL` | `SectionRefinementResult` | Searches SRT, generates refined bullets for one section, and stitches back into Ata. |
 | `regenerate_ata_with_context` | `srt_path, context, *, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None` | `str` | Re-runs full `summarize_transcript()` using updated SRT and `MeetingContext`. |
 | `build_unified_diff` | `old_text: str, new_text: str, filename: str = "ata.md"` | `str` | Generates unified diff between current and proposed Ata versions. |
-| `run_interactive_session` | `summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None` | `None` | Merges context, verifies TTY, runs `ClerkRefineApp`, and cleans up backend. |
+| `run_interactive_session` | `summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None` | `None` | Merges context, verifies TTY, wires callbacks into `clerk._core.run_tui`, and cleans up backend. |
 
 ### `src/clerk/srt_search.py`
 

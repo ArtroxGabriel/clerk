@@ -63,7 +63,7 @@ Antes de baixar mídia ou carregar modelos, `resolve_cli_config()` produz um `Re
   - URLs (`http://`, `https://`, `www.`, `youtube.com`, `youtu.be`) definem `is_url=True`.
   - Alvos `.srt` locais (quando não há `--transcribe-only`) definem automaticamente `summarize_only=True`.
   - Alvos `.md` locais definem automaticamente `interactive=True` e `interactive_only=True`.
-- **Gate de Recurso Experimental (`--experimental`)**: Qualquer execução com `interactive=True`, `interactive_only=True` ou `--srt` encerra com código `1` a menos que `--experimental` seja informado.
+- **Flag de Recurso Experimental (`--experimental`)**: Mantida para futuros recursos experimentais ainda fora do fluxo principal (`-i`, `--srt` e alvos `.md` agora fazem parte do fluxo principal).
 - **Inferência de Modo de Conteúdo (`is_video`)**:
   - `--video` $\rightarrow$ `True` (`<stem>_resume.md`).
   - `--meeting` $\rightarrow$ `False` (`<stem>_ata.md`).
@@ -80,7 +80,7 @@ Antes de baixar mídia ou carregar modelos, `resolve_cli_config()` produz um `Re
 
 ### Etapa 0 Healthcheck, Contexto Pré-Execução e Limpeza
 - **Etapa 0 Healthcheck**: A menos que `--skip-healthcheck` seja informado, `main()` executa `run_healthcheck(cfg)` dentro de `step_spinner()` e imprime `render_healthcheck_report()`, abortando com código de saída `1` se `not health_report.ok`.
-- **Contexto Opcional Pré-Execução (`_prompt_preflight_context()`)**: Quando `--experimental -i` é usado (não em `interactive_only` de `.md`) e nenhum `--context`/`--context-file`/`--glossary` foi fornecido, solicita em sessões TTY via Questionary participantes, contexto e glossário opcionais (Enter pula qualquer campo).
+- **Contexto Opcional Pré-Execução (`_prompt_preflight_context()`)**: Quando `-i` é usado (não em `interactive_only` de `.md`) e nenhum `--context`/`--context-file`/`--glossary` foi fornecido, solicita em sessões TTY via Questionary participantes, contexto e glossário opcionais (Enter pula qualquer campo).
 - **`--consolidate` e Limpeza Temporária do YouTube**: Se `--consolidate` estiver ativo, chama `consolidate_outputs()` após o término do pipeline/TUI para remover `_normalized.wav`, `.srt.orig` e `_context.json`. Independentemente do resultado, o bloco `finally:` de `main()` remove qualquer arquivo temporário `.wav` ou `.srt` do YouTube criado no diretório temporário do sistema.
 - **Formatação de Tempo**: `cli.py` reexporta `format_time_hhmmssmm` de [`src/clerk/ui.py`](ui.md) para formatação de duração em `hh:mm:ss:cs`.
 
@@ -135,8 +135,8 @@ Se `run_pipeline()` lançar uma exceção (exceto `KeyboardInterrupt` ou `typer.
 | `--prompt-file` | `Path` (`None`) | Caminho para arquivo de prompt de resumo personalizado do Estágio 1. |
 | `--consolidation-prompt` | `str` (`None`) | Template de prompt personalizado em linha para consolidação no Estágio 2 (`{category}`, `{items}`, `{language}`). |
 | `--consolidation-prompt-file` | `Path` (`None`) | Caminho para arquivo de prompt personalizado de consolidação do Estágio 2. |
-| `--experimental` | `flag` (`False`) | Habilita recursos experimentais (necessário para `-i`, `--srt` e alvos `.md`). |
-| `--interactive`, `-i` | `flag` (`False`) | Inicia a Textual TUI em tela cheia após o pipeline (ou imediatamente em alvos `.md`). |
+| `--experimental` | `flag` (`False`) | Habilita recursos experimentais ainda fora do fluxo principal. |
+| `--interactive`, `-i` | `flag` (`False`) | Inicia a TUI nativa em Rust (`ratatui`) em tela cheia após o pipeline (ou imediatamente em alvos `.md`). |
 | `--srt` | `Path` (`None`) | Caminho explícito de `.srt` complementar para embasamento na TUI interativa. |
 
 ---

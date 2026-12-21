@@ -15,7 +15,7 @@ graph TD
     B -->|"WAV Mono 16kHz"| C["Transcrição em Lote (faster-whisper + hotwords)"]
     C -->|"Gerar transcript.srt"| D["Sumarização LLM Map-Reduce (Ollama + Contexto da Reunião)"]
     D -->|"Gerar ata.md / resume.md"| E["Saídas e Relatório de Status"]
-    E -.->|"--experimental -i ou alvo .md"| F["Textual TUI em Tela Cheia (Corrigir Termos / Contexto / Refinar Seção / Regerar / Buscar SRT)"]
+    E -.->|"-i ou alvo .md"| F["TUI Nativa em Rust ratatui (Corrigir Termos / Contexto / Refinar Seção / Regerar / Buscar SRT)"]
     C -.->|"Trechos SRT com timestamps"| F
 ```
 
@@ -23,7 +23,7 @@ graph TD
 1. **Extração de Áudio**: Para URLs do YouTube, tenta primeiro o caminho rápido de legendas (download de `.srt` via `yt-dlp`, pulando o Whisper a menos que `--force` ou `--transcribe-only` esteja ativo); caso contrário, converte arquivos de mídia locais (`.mp3`, `.mp4`, `.wav`, `.mkv`) ou áudio baixado do YouTube para `.wav` PCM 16-bit, 16kHz mono normalizado via `ffmpeg`.
 2. **Transcrição em Lote**: Transcreve o áudio em lotes paralelos usando `faster-whisper` (`BatchedInferencePipeline`), encaminhando termos opcionais de `--glossary` / `--context-file` como `hotwords`, e gera um arquivo de legendas `.srt` com timestamps.
 3. **Sumarização Estruturada**: Envia a transcrição (e a referência opcional `<<<MEETING_CONTEXT>>>`) para um modelo **Ollama** local (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b` ou personalizado) para produzir uma ata de reunião estruturada em português (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Transcrições longas são divididas e consolidadas automaticamente com Map-Reduce, seguidas pela Etapa 3 de reconciliação fonética de entidades.
-4. **Refinamento Interativo da Ata (`v3.0`, Experimental)**: Opcionalmente abre uma **Textual TUI** em tela cheia sem rolagem externa (`--experimental -i` ou passando um `*_ata.md` existente com `--experimental`) para Localizar e Substituir determinístico (com alternância de Diferenciar Maiúsculas/Minúsculas, Palavra Inteira e Regex), edição de contexto/participantes da reunião, refinamento de seção única com escopo via LLM, regeração completa da Ata e busca nativa em Rust no `.srt` (`clerk._core`).
+4. **Refinamento Interativo da Ata (TUI `ratatui`)**: Abre uma TUI nativa em Rust (**ratatui**) em tela cheia (`-i` / `--interactive` ou passando um `*_ata.md` existente diretamente) para Localizar e Substituir determinístico (com alternância de Diferenciar Maiúsculas/Minúsculas, Palavra Inteira e Regex), edição de contexto/participantes da reunião, refinamento de seção única com escopo via LLM, regeração completa da Ata, confirmação por diff com destaque por palavra e busca nativa em Rust no `.srt` (`clerk._core`).
 
 ---
 
@@ -79,9 +79,9 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--preset`, `-p` | `str` | `cpu` | Perfil de configuração (`cpu`, `fast`, `gpu`, `cuda`, `accurate`) |
 | `--gpu` | `flag` | `False` | Atalho para `--preset gpu` |
 | `--fast` | `flag` | `False` | Atalho para `--preset fast` |
-| `--experimental` | `flag` | `False` | Habilita recursos experimentais (necessário para o modo de refinamento interativo da Ata) |
-| `--interactive`, `-i` | `flag` | `False` | *[Experimental: requer `--experimental`]* Inicia a Textual TUI em tela cheia para refinamento interativo da Ata (habilitado automaticamente se o alvo for `.md`) |
-| `--srt` | `path` | `None` | *[Experimental: requer `--experimental`]* Caminho explícito para o arquivo `.srt` complementar para embasamento interativo |
+| `--experimental` | `flag` | `False` | Habilita recursos experimentais ainda fora do fluxo principal |
+| `--interactive`, `-i` | `flag` | `False` | Inicia a TUI nativa em Rust (`ratatui`) em tela cheia para refinamento interativo da Ata (habilitado automaticamente se o alvo for `.md`) |
+| `--srt` | `path` | `None` | Caminho explícito para o arquivo `.srt` complementar para embasamento interativo |
 | `--context` | `str` | `None` | Contexto/objetivo da reunião em linha injetado nos prompts de sumarização |
 | `--context-file` | `path` | `None` | Caminho para arquivo reutilizável de contexto da reunião (`.json`, `.md` ou `.txt`) |
 | `--glossary` | `str` | `None` | Termos/siglas de domínio separados por vírgula (ou caminho para arquivo `.txt`/`.md`) enviados ao `hotwords` do Whisper e ao dicionário ortográfico do LLM |
@@ -108,21 +108,19 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 
 ---
 
-## 💬 Refinamento Interativo da Ata (`v3.0`, Experimental)
+## 💬 Refinamento Interativo da Ata (TUI `ratatui`)
 
-> **Observação:** O refinamento interativo da Ata é atualmente um recurso **experimental** e exige a flag `--experimental`.
-
-Como o `faster-whisper` transcreve a fala sem diarização de locutores nem contexto externo do projeto, você pode fornecer contexto antecipadamente (`--context`, `--context-file`, `--glossary`) e refinar a `Ata` gerada em uma **Textual TUI** em tela cheia sem rolagem externa:
+Como o `faster-whisper` transcreve a fala sem diarização de locutores nem contexto externo do projeto, você pode fornecer contexto antecipadamente (`--context`, `--context-file`, `--glossary`) e refinar a `Ata` gerada em uma TUI nativa em Rust (**ratatui**) em tela cheia:
 
 ```bash
 # 1. Executar o pipeline completo com glossário/contexto e abrir a TUI logo em seguida
-uv run clerk meeting.mp4 --gpu --glossary "Kubernetes, PostgreSQL, LGPD" --context "Sprint planning for backend migration" --experimental -i
+uv run clerk meeting.mp4 --gpu --glossary "Kubernetes, PostgreSQL, LGPD" --context "Sprint planning for backend migration" -i
 
 # 2. Resumir novamente um .srt existente sem retranscrever e abrir a TUI
-uv run clerk output/meeting_transcript.srt --gpu --experimental -i
+uv run clerk output/meeting_transcript.srt --gpu -i
 
 # 3. Abrir uma Ata existente diretamente (descobre automaticamente .srt e _context.json complementares se presentes; também funciona sem .srt)
-uv run clerk output/meeting_ata.md --gpu --experimental
+uv run clerk output/meeting_ata.md --gpu
 ```
 
 ### Atalhos da TUI e Fluxo de Trabalho
@@ -134,7 +132,7 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 - **`r` · Refine Section**: Escolha uma única seção (`Contexto`, `Decisões`, etc.) e descreva o que está faltando ou incorreto. Envia apenas essa seção + contexto + trechos relevantes do SRT para o Ollama, reinsere apenas essa seção e exige confirmação via diff unificado antes de salvar.
 - **`R` · Re-generate**: Executa novamente a sumarização completa usando o `<stem>_context.json` atualizado e o `.srt` corrigido (requer um `.srt` complementar), com confirmação via diff antes de sobrescrever.
 - **`s` / `/` · Search SRT**: Busca instantânea nativa em Rust (`clerk._core`) no arquivo `.srt`, exibindo citações com timestamps `[HH:MM:SS -> HH:MM:SS]`.
-- **`d` · Diff**: Inspeciona todas as alterações feitas desde o início da sessão.
+- **`d` · Diff**: Inspeciona todas as alterações feitas desde o início da sessão com destaque inline por palavra.
 - **`u` · Undo**: Reverte a última alteração (restaura `.md`, `.srt` e `_context.json` no disco quando aplicável).
 - **`q` · Quit**: Sai da TUI e descarrega o modelo Ollama da memória.
 

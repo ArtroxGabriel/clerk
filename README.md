@@ -15,7 +15,7 @@ graph TD
     B -->|"16kHz Mono WAV"| C["Batched Transcription (faster-whisper + hotwords)"]
     C -->|"Generate transcript.srt"| D["Map-Reduce LLM Summarization (Ollama + Meeting Context)"]
     D -->|"Generate ata.md / resume.md"| E["Outputs & Status Report"]
-    E -.->|"--experimental -i or .md target"| F["Full-Screen Textual TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
+    E -.->|"-i or .md target"| F["Native Rust ratatui TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
     C -.->|"Timestamped SRT Excerpts"| F
 ```
 
@@ -23,7 +23,7 @@ graph TD
 1. **Audio Extraction**: For YouTube URLs, first attempts a subtitle fast-path (`yt-dlp` `.srt` download, skipping Whisper unless `--force` or `--transcribe-only` is set); otherwise converts local media files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or downloaded YouTube audio into normalized PCM 16-bit, 16kHz mono `.wav` via `ffmpeg`.
 2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`), forwarding optional `--glossary` / `--context-file` terms as `hotwords`, and outputs a timestamped `.srt` subtitle file.
 3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce followed by Stage 3 phonetic entity reconciliation.
-4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and native Rust `.srt` search (`clerk._core`).
+4. **Interactive Ata Refinement (`ratatui` TUI)**: Opens a full-screen native Rust **ratatui** TUI (`-i` / `--interactive` or passing an existing `*_ata.md` directly) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, inline word-level diff confirmation, and native Rust `.srt` search (`clerk._core`).
 
 ---
 
@@ -79,9 +79,9 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--preset`, `-p` | `str` | `cpu` | Configuration profile (`cpu`, `fast`, `gpu`, `cuda`, `accurate`) |
 | `--gpu` | `flag` | `False` | Shortcut for `--preset gpu` |
 | `--fast` | `flag` | `False` | Shortcut for `--preset fast` |
-| `--experimental` | `flag` | `False` | Enable experimental features (required for interactive Ata refinement mode) |
-| `--interactive`, `-i` | `flag` | `False` | *[Experimental: requires `--experimental`]* Launch full-screen Textual TUI for interactive Ata refinement (auto-enabled if target is `.md`) |
-| `--srt` | `path` | `None` | *[Experimental: requires `--experimental`]* Explicit path to companion `.srt` file for interactive grounding |
+| `--experimental` | `flag` | `False` | Enable experimental features not yet in the main workflow |
+| `--interactive`, `-i` | `flag` | `False` | Launch full-screen native Rust (`ratatui`) TUI for interactive Ata refinement (auto-enabled if target is `.md`) |
+| `--srt` | `path` | `None` | Explicit path to companion `.srt` file for interactive grounding |
 | `--context` | `str` | `None` | Inline meeting background/context injected into summarization prompts |
 | `--context-file` | `path` | `None` | Path to reusable meeting context file (`.json`, `.md`, or `.txt`) |
 | `--glossary` | `str` | `None` | Comma-separated domain terms/acronyms (or path to a `.txt`/`.md` file) passed to Whisper `hotwords` and LLM spelling dictionary |
@@ -108,21 +108,19 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 
 ---
 
-## 💬 Interactive Ata Refinement (`v3.0`, Experimental)
+## 💬 Interactive Ata Refinement (`ratatui` TUI)
 
-> **Note:** Interactive Ata refinement is currently an **experimental** feature and requires passing the `--experimental` flag.
-
-Because `faster-whisper` transcribes speech without speaker diarization or external project context, you can supply context upfront (`--context`, `--context-file`, `--glossary`) and refine the generated `Ata` in a full-screen, no-scroll **Textual TUI**:
+Because `faster-whisper` transcribes speech without speaker diarization or external project context, you can supply context upfront (`--context`, `--context-file`, `--glossary`) and refine the generated `Ata` in a full-screen native Rust **ratatui** TUI:
 
 ```bash
 # 1. Run full pipeline with glossary/context and open the TUI right after
-uv run clerk meeting.mp4 --gpu --glossary "Kubernetes, PostgreSQL, LGPD" --context "Sprint planning for backend migration" --experimental -i
+uv run clerk meeting.mp4 --gpu --glossary "Kubernetes, PostgreSQL, LGPD" --context "Sprint planning for backend migration" -i
 
 # 2. Re-summarize an existing .srt without re-transcribing and open the TUI
-uv run clerk output/meeting_transcript.srt --gpu --experimental -i
+uv run clerk output/meeting_transcript.srt --gpu -i
 
 # 3. Open an existing Ata directly (auto-discovers companion .srt and _context.json if present; works without .srt too)
-uv run clerk output/meeting_ata.md --gpu --experimental
+uv run clerk output/meeting_ata.md --gpu
 ```
 
 ### TUI Keybindings & Workflow
@@ -134,7 +132,7 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 - **`r` · Refine Section**: Pick a single section (`Contexto`, `Decisões`, etc.) and describe what's missing or wrong. Sends only that section + context + relevant SRT excerpts to Ollama, stitches only that section back in, and requires unified diff confirmation before saving.
 - **`R` · Re-generate**: Re-runs full summarization using the updated `<stem>_context.json` and corrected `.srt` (requires a companion `.srt`), with diff confirmation before overwriting.
 - **`s` / `/` · Search SRT**: Instant native Rust search (`clerk._core`) over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.
-- **`d` · Diff**: Inspect all changes made since the start of the session.
+- **`d` · Diff**: Inspect all changes made since the start of the session with inline word-level highlighting.
 - **`u` · Undo**: Revert the last change (restores `.md`, `.srt`, and `_context.json` on disk when applicable).
 - **`q` · Quit**: Exit the TUI and unload the Ollama model from memory.
 

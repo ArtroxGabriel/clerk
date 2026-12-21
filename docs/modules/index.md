@@ -33,7 +33,7 @@ flowchart TD
 
     subgraph ExperimentalTUI["Experimental TUI (--experimental)"]
         INT["interactive.py"]
-        TUI["tui.py"]
+        TUI["rust/src/tui/ (ratatui)"]
         SRT["srt_search.py"]
     end
 
@@ -99,5 +99,5 @@ Provides the `LLMBackend` protocol (`base.py`), `get_backend()` factory (`factor
 ### 10. [Prompts & Security (`src/clerk/prompts/`)](prompts.md)
 Implements the Strategy Pattern (`BasePromptStrategy`, `CpuPromptStrategy`, `GpuPromptStrategy`, and `CustomPromptStrategy`), `inject_meeting_context()`, SRT timestamp stripping (`clean_srt_for_prompt`), prompt injection delimiters (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), tag sanitization (`clean_llm_output`), and ASR noise guard rails (`is_meaningful_transcript`).
 
-### 11. [Interactive Refinement, TUI & SRT Search (`src/clerk/interactive.py`, `src/clerk/tui.py` & `src/clerk/srt_search.py`)](interactive.md)
-Powers the `--experimental` full-screen alternate-screen Textual TUI (`ClerkRefineApp`) with Vim motions, deterministic Find & Replace (`FixTermModal` with Match Case / Whole Word / Regex toggles), `<stem>_context.json` editing (`ContextModal`), scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation (`regenerate_ata_with_context`), native Rust `.srt` search (`SearchSrtModal`, `srt_search.py` & `rust/src/srt.rs`), unified diff confirmation (`DiffConfirmModal`), output consolidation (`ConsolidateModal`), and Undo across `.md`, `.srt`, and `_context.json`.
+### 11. [Interactive Refinement, Native Rust TUI & SRT Search (`src/clerk/interactive.py`, `rust/src/tui/` & `src/clerk/srt_search.py`)](interactive.md)
+Powers the full-screen native Rust `ratatui` + `crossterm` TUI (`clerk._core.run_tui`) with Vim motions, deterministic Find & Replace (with Match Case / Whole Word / Regex toggles), `<stem>_context.json` editing, scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation (`regenerate_ata_with_context`), native Rust `.srt` search (`srt_search.py` & `rust/src/srt.rs`), inline word-level unified diff confirmation, output consolidation, and Undo across `.md`, `.srt`, and `_context.json`.

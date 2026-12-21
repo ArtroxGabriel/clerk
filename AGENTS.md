@@ -10,10 +10,10 @@
 - **LLM Summarization**: Interfaces with a local Ollama instance (`http://127.0.0.1:11434`) via reusable HTTP connections to produce structured Portuguese markdown meeting minutes / Ata (`## Contexto`, `## Pauta e discussões`, `## Decisões`, `## Encaminhamentos`, `## Pendências` saved to `<stem>_ata.md`) or general video summaries (`<stem>_resume.md`).
 - **CPU vs GPU Strategy**: Features dedicated prompt strategies (`CpuPromptStrategy` for models like `LiquidAI/lfm2.5-1.2b-instruct`, `GpuPromptStrategy` for models like `gemma4:e2b` / `llama3.1:8b`, and `CustomPromptStrategy` for custom templates).
 - **Custom Prompt Overrides**: Supports overriding stage 1 summary/chunk prompts (`--prompt` or `--prompt-file`) and stage 2 consolidation prompts (`--consolidation-prompt` or `--consolidation-prompt-file`) with `{transcript}`, `{category}`, `{items}`, and `{language}` placeholder substitution.
-- **Isolated Step Execution & Resuming**: Supports running only transcription (`--transcribe-only`), only summarization (`--summarize-only` or passing `.srt` targets directly), experimental interactive Ata refinement (`--experimental -i` / `--experimental --interactive` or passing `.md` targets with `--experimental`), and resuming previous pipeline progress with `--resume` / `-r` (or forcing regeneration with `--force` / `-f`).
+- **Isolated Step Execution & Resuming**: Supports running only transcription (`--transcribe-only`), only summarization (`--summarize-only` or passing `.srt` targets directly), interactive Ata refinement (`-i` / `--interactive` or passing `.md` targets directly), and resuming previous pipeline progress with `--resume` / `-r` (or forcing regeneration with `--force` / `-f`).
 - **Step 0 Preflight Healthcheck**: Runs option-aware preflight checks (`src/clerk/healthcheck.py`) before heavy pipeline stages (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability/model check, and SRT search engine; bypassable via `--skip-healthcheck`).
 - **Context Sidecar & Whisper Hotwords**: Supports `--context`, `--context-file` (`.json`/`.md`/`.txt`), and `--glossary` (comma-separated or `.txt` file), persisted to `<stem>_context.json` (`src/clerk/context.py`). Forwards glossary/participant terms to `faster-whisper`'s `hotwords` and injects `<<<MEETING_CONTEXT>>>` as silent spelling/background reference into Stage 1 & Stage 2 prompts.
-- **Interactive Ata Refinement & SRT Grounding (`v3.0`, Experimental)**: Provides an experimental full-screen, no-scroll **Textual TUI** (`src/clerk/tui.py`, gated behind `--experimental` with `-i` or `.md` targets) backed by deterministic term find/replace (with one-time `.srt.orig` backup), context sidecar editing, scoped single-section LLM refinement (`src/clerk/interactive.py`), full Ata re-generation, native Rust `.srt` search (`clerk._core` via `src/clerk/srt_search.py`), unified diff confirmation, and Undo.
+- **Interactive Ata Refinement & SRT Grounding (`ratatui` TUI)**: Provides a full-screen native Rust **ratatui** + **crossterm** TUI (`rust/src/tui/`, launched via `-i` or `.md` targets) backed by deterministic term find/replace (with one-time `.srt.orig` backup), context sidecar editing, scoped single-section LLM refinement (`src/clerk/interactive.py`), full Ata re-generation, native Rust `.srt` search (`clerk._core` via `src/clerk/srt_search.py`), inline word-level unified diff confirmation (`similar`), and Undo.
 - **Immediate Step File Persistence**: Saves `.wav`, `.srt`, interim metadata, and accepted interactive `.md` edits to disk immediately after each step completes rather than waiting for pipeline completion, ensuring zero data loss if downstream steps fail.
 - **Smart Sentence Chunking**: Automatically breaks long transcripts (> 3000 words) at sentence and clause boundaries to prevent splitting in the middle of sentences or words.
 - **Security & Prompt Injection Protection**: Strips SRT timestamps and wraps prompts in `<<<TRANSCRIPT>>>` and `<<<ITEMS>>>` delimiters. Automatically sanitizes all `<<<...>>>` delimiter tags from final LLM responses (`clean_llm_output`).
@@ -39,7 +39,12 @@ clerk/
 │   └── src/
 │       ├── lib.rs              # PyO3 module registration (`clerk._core`)
 │       ├── srt.rs              # Native SRT block parser, single-pass search, windowing & keyword extraction
-│       └── text.rs             # Native transcript cleaners, smart chunking, bullet normalizer & section parser
+│       ├── text.rs             # Native transcript cleaners, smart chunking, bullet normalizer & section parser
+│       └── tui/                # Native Rust full-screen ratatui + crossterm interactive TUI (`run_tui`)
+│           ├── io.rs           # Context JSON I/O, consolidatable file scan/delete & Myers unified diff
+│           ├── mod.rs          # Terminal RAII guard, PyO3 `run_tui` entrypoint & background worker loop
+│           ├── render.rs       # ratatui layout, modals & inline word-level diff highlighting
+│           └── state.rs        # Pure headless-testable state machine, Vim scroll & keybinding reducer
 ├── src/
 │   └── clerk/
 │       ├── __init__.py         # Package initialization & version metadata
@@ -66,7 +71,6 @@ clerk/
 │       ├── srt_search.py       # Thin Python wrapper over native Rust SRT parser & timestamped search engine
 │       ├── summarize.py        # Summarization coordinator, section parsing & smart transcript chunking
 │       ├── transcribe.py       # faster-whisper BatchedInferencePipeline speech-to-text engine (+ hotwords)
-│       ├── tui.py              # Full-screen alternate-screen Textual TUI (ClerkRefineApp & modals)
 │       └── ui.py               # Modern Rich terminal presentation, healthcheck panel & Questionary recovery
 └── tests/
     ├── test_audio.py           # Tests for audio extraction, yt-dlp subtitles/audio & YouTube ID regex
@@ -86,7 +90,7 @@ clerk/
 
 - **`src/clerk/audio.py`**: Manages `ffmpeg` verification and execution for audio normalization to 16kHz mono WAV, as well as `yt-dlp` YouTube audio extraction with title restriction.
 - **`src/clerk/cli.py`**: Entrypoint for the `clerk` CLI using Typer. Handles preset management (`cpu`, `fast`, `gpu`, `cuda`, `accurate`), option verification (CPU compute type checks), execution time formatting (`hh:mm:ss:mm`), custom prompt flags, interactive mode flags (`-i` / `--interactive`, `--srt`), and the interactive recovery loop.
-- **`src/clerk/interactive.py`**: Implements scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation with context (`regenerate_ata_with_context`), companion `.srt` discovery (`resolve_companion_srt`), unified diff generation, and the Textual TUI session launcher (`run_interactive_session`).
+- **`src/clerk/interactive.py` & `rust/src/tui/`**: Implements scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation with context (`regenerate_ata_with_context`), companion `.srt` discovery (`resolve_companion_srt`), unified diff generation, and the native Rust `ratatui` TUI launcher (`run_interactive_session` → `clerk._core.run_tui`).
 - **`src/clerk/pipeline.py`**: Orchestrates sequential or isolated pipeline steps: Audio extraction $\rightarrow$ Whisper STT transcription $\rightarrow$ Ollama LLM summarization $\rightarrow$ Output file creation.
 - **`src/clerk/prompts/`**: Encapsulates prompt strategy logic (`CpuPromptStrategy`, `GpuPromptStrategy`, `CustomPromptStrategy`), provides `clean_srt_for_prompt`, `clean_llm_output` (universal `<<<...>>>` tag stripper), and `is_meaningful_transcript` (noise/hallucination guard rail).
 - **`src/clerk/srt_search.py` & `rust/src/srt.rs`**: Thin Python wrapper (`SrtBlock`, `SrtMatchWindow`) over the native Rust PyO3 extension (`clerk._core`) that parses `.srt` files, executes single-pass case-insensitive regex/literal searches without external binaries, and returns merged `±1` neighbor `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).

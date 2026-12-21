@@ -1,8 +1,8 @@
-# Módulos: `src/clerk/interactive.py`, `src/clerk/tui.py` e `src/clerk/srt_search.py`
+# Módulos: `src/clerk/interactive.py`, `rust/src/tui/` e `src/clerk/srt_search.py`
 
-> **Recurso Experimental**: O refinamento interativo de Ata é habilitado apenas por meio da flag da CLI `--experimental` (`uv run clerk <target> --experimental -i` ou `uv run clerk <file>_ata.md --experimental`).
+> **Fluxo Principal**: O refinamento interativo de Ata é iniciado diretamente via `-i` / `--interactive` (`uv run clerk <target> -i`) ou passando qualquer alvo `.md` (`uv run clerk <file>_ata.md`).
 
-Estes módulos alimentam a **TUI em tela cheia com Textual do Clerk v3.0** e o fluxo de refinamento fundamentado em `.srt`. Em vez de reescritas frágeis via chat livre, o modo interativo combina **operações Python 100% determinísticas** (localizar/substituir termos e persistência de contexto em [`context.py`](context.md)) com **refinamento por LLM restrito a uma única seção** e **resumo completo regenerado** usando o mesmo backend local do Ollama.
+Estes módulos alimentam a **TUI nativa em Rust (`ratatui` + `crossterm`) em tela cheia do Clerk** (`clerk._core.run_tui`) e o fluxo de refinamento fundamentado em `.srt`. Em vez de reescritas frágeis via chat livre, o modo interativo combina **operações 100% determinísticas** (localizar/substituir termos e persistência de contexto em [`context.py`](context.md), além de busca SRT nativa em Rust e diffs com destaque inline por palavra) com **refinamento por LLM restrito a uma única seção** e **resumo completo regenerado** usando o mesmo backend local do Ollama.
 
 ---
 
@@ -12,7 +12,7 @@ Estes módulos alimentam a **TUI em tela cheia com Textual do Clerk v3.0** e o f
 sequenceDiagram
     autonumber
     actor User as "Usuário"
-    participant TUI as "ClerkRefineApp (tui.py)"
+    participant TUI as "TUI ratatui (rust/src/tui/)"
     participant INT as "interactive.py"
     participant SRT as "srt_search.py"
     participant LLM as "OllamaBackend"
@@ -45,9 +45,9 @@ sequenceDiagram
   - Extrai palavras-chave de busca (`extract_search_keywords()`), consulta o `.srt` complementar (`search_srt_file()`) e constrói um prompt estritamente delimitado (`build_section_refinement_prompt()`) contendo `<<<MEETING_CONTEXT>>>`, `<<<CURRENT_SECTION>>>`, `<<<SRT_EXCERPTS>>>` opcional e `<<<INSTRUCTION>>>`.
   - Adapta as instruções do prompt via `is_small_cpu_model(model_name, is_gpu)` (detecta modelos pequenos de CPU quando `is_gpu=False` e nenhum de `llama3`, `qwen`, `gemma`, `gpu`, `cuda`, `4b`, `7b`, `8b`, `14b`, `32b` corresponde).
   - Analisa a saída em marcadores (`_parse_bullet_lines()`) e encaixa **apenas** a seção selecionada de volta via `replace_ata_section()`, garantindo que seções não tocadas não possam ser descartadas ou alteradas.
-- **TUI em Tela Cheia com Textual (`tui.py:ClerkRefineApp`)**:
+- **TUI Nativa em Rust em Tela Cheia (`rust/src/tui/` via `clerk._core.run_tui`)**:
   - Requer um TTY interativo ativo (`sys.stdin.isatty() and sys.stdout.isatty()`); caso contrário, `run_interactive_session()` lança `RuntimeError`.
-  - Usa `CLERK_ANSI_THEME` (derivado do `ansi-dark` do Textual com destaques `ansi_magenta`/`ansi_cyan` e fundo de tela `ansi_default`).
+  - Renderiza em modo raw com tela alternativa via `crossterm` com um `TerminalGuard` RAII que garante a restauração do terminal na saída ou em pânico, e destaca palavras alteradas inline em diffs unificados (`similar::TextDiff::from_words`).
   - Executa chamadas ao LLM (`refine_single_section`, `regenerate_ata_with_context`) em threads de worker em segundo plano (`@work(thread=True)`) protegidas por uma trava de instância `_busy` para que mutações concorrentes fiquem bloqueadas enquanto uma requisição de inferência está em andamento.
   - `UndoSnapshot` captura `(ata_text, srt_text, description, context_data)` para que pressionar `u` restaure `.md`, `.srt` (se modificado) e `<stem>_context.json` (se modificado).
   - `run_interactive_session()` garante que `active_backend.cleanup()` seja executado em `finally:` ao sair.
@@ -56,7 +56,7 @@ sequenceDiagram
 
 ## 🔍 Ordem de Descoberta do `.srt` Complementar (`resolve_companion_srt`)
 
-Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipeline do `cli.py` sem um `--srt` explícito), `resolve_companion_srt(summary_path, explicit_srt=None)` resolve o `.srt` complementar exatamente nesta ordem:
+Ao abrir um resumo `.md` existente (ou executar o pós-pipeline do `cli.py` sem um `--srt` explícito), `resolve_companion_srt(summary_path, explicit_srt=None)` resolve o `.srt` complementar exatamente nesta ordem:
 
 | Prioridade | Origem Verificada | Observações |
 |---|---|---|
@@ -75,7 +75,7 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 
 ---
 
-## 🪟 Telas Modais da TUI (`src/clerk/tui.py`)
+## 🪟 Telas Modais da TUI (`rust/src/tui/`)
 
 | Classe Modal | Tecla de Gatilho | Tipo de Retorno | Finalidade |
 |---|---|---|---|
@@ -119,7 +119,7 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 | `refine_single_section` | `section_name, instruction, current_ata, *, srt_path, context, backend, language="pt", is_video=False, is_gpu=False, llm_model=DEFAULT_LLM_MODEL` | `SectionRefinementResult` | Busca no SRT, gera marcadores refinados para uma seção e os encaixa de volta na Ata. |
 | `regenerate_ata_with_context` | `srt_path, context, *, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None` | `str` | Reexecuta `summarize_transcript()` completo usando o SRT e o `MeetingContext` atualizados. |
 | `build_unified_diff` | `old_text: str, new_text: str, filename: str = "ata.md"` | `str` | Gera diff unificado entre a versão atual e a proposta da Ata. |
-| `run_interactive_session` | `summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None` | `None` | Mescla o contexto, verifica o TTY, executa `ClerkRefineApp` e limpa o backend. |
+| `run_interactive_session` | `summary_path, srt_path, llm_model=DEFAULT_LLM_MODEL, language="pt", is_video=False, is_gpu=False, backend=None, initial_context=None` | `None` | Mescla o contexto, verifica o TTY, conecta callbacks ao `clerk._core.run_tui` e limpa o backend. |
 
 ### `src/clerk/srt_search.py`
 

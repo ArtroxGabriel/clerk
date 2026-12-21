@@ -63,7 +63,7 @@ Before downloading media or loading models, `resolve_cli_config()` produces an i
   - URLs (`http://`, `https://`, `www.`, `youtube.com`, `youtu.be`) set `is_url=True`.
   - Local `.srt` targets (when not `--transcribe-only`) automatically set `summarize_only=True`.
   - Local `.md` targets automatically set `interactive=True` and `interactive_only=True`.
-- **Experimental Feature Gate (`--experimental`)**: Any run with `interactive=True`, `interactive_only=True`, or `--srt` exits with code `1` unless `--experimental` is passed.
+- **Experimental Feature Flag (`--experimental`)**: Retained for future experimental features not yet in the main workflow (`-i`, `--srt`, and `.md` targets are now part of the main workflow).
 - **Content Mode Inference (`is_video`)**:
   - `--video` $\rightarrow$ `True` (`<stem>_resume.md`).
   - `--meeting` $\rightarrow$ `False` (`<stem>_ata.md`).
@@ -80,7 +80,7 @@ Before downloading media or loading models, `resolve_cli_config()` produces an i
 
 ### Step 0 Healthcheck, Preflight Context & Cleanup
 - **Step 0 Healthcheck**: Unless `--skip-healthcheck` is passed, `main()` runs `run_healthcheck(cfg)` inside `step_spinner()` and prints `render_healthcheck_report()`, aborting with exit code `1` if `not health_report.ok`.
-- **Optional Preflight Context (`_prompt_preflight_context()`)**: When `--experimental -i` is used (not `.md` `interactive_only`) and no `--context`/`--context-file`/`--glossary` was provided, prompts in TTY sessions via Questionary for optional participants, background, and glossary (Enter skips any field).
+- **Optional Preflight Context (`_prompt_preflight_context()`)**: When `-i` is used (not `.md` `interactive_only`) and no `--context`/`--context-file`/`--glossary` was provided, prompts in TTY sessions via Questionary for optional participants, background, and glossary (Enter skips any field).
 - **`--consolidate` & Temp YouTube Cleanup**: If `--consolidate` is set, calls `consolidate_outputs()` after the pipeline/TUI finishes to remove `_normalized.wav`, `.srt.orig`, and `_context.json`. Regardless of outcome, `main()`'s `finally:` block unlinks any temporary YouTube `.wav` or `.srt` file created in the system temp dir.
 - **Time Formatting**: `cli.py` re-exports `format_time_hhmmssmm` from [`src/clerk/ui.py`](ui.md) for `hh:mm:ss:cs` duration formatting.
 
@@ -135,8 +135,8 @@ If `run_pipeline()` raises an exception (other than `KeyboardInterrupt` or `type
 | `--prompt-file` | `Path` (`None`) | Path to Stage 1 custom summary prompt file. |
 | `--consolidation-prompt` | `str` (`None`) | Inline Stage 2 consolidation prompt template (`{category}`, `{items}`, `{language}`). |
 | `--consolidation-prompt-file` | `Path` (`None`) | Path to Stage 2 custom consolidation prompt file. |
-| `--experimental` | `flag` (`False`) | Enables experimental features (required for `-i`, `--srt`, and `.md` targets). |
-| `--interactive`, `-i` | `flag` (`False`) | Launches full-screen Textual TUI after pipeline (or immediately on `.md` target). |
+| `--experimental` | `flag` (`False`) | Enables experimental features not yet in the main workflow. |
+| `--interactive`, `-i` | `flag` (`False`) | Launches full-screen native Rust (`ratatui`) TUI after pipeline (or immediately on `.md` target). |
 | `--srt` | `Path` (`None`) | Explicit companion `.srt` path for interactive TUI grounding. |
 
 ---

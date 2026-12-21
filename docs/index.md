@@ -6,7 +6,7 @@ Welcome to the technical documentation for **`clerk` (`v3.0.0`)**, a privacy-foc
 
 ## 🚀 High-Level Architecture Overview
 
-The `clerk` workflow runs an option-aware **Step 0 Preflight Healthcheck**, followed by **3 core pipeline stages** (**Audio Extraction / YouTube Fast-Path**, **Batched Transcription**, and **Map-Reduce Summarization**), with optional **`--consolidate`** temporary file cleanup and an optional **`--experimental` Interactive Textual TUI**:
+The `clerk` workflow runs an option-aware **Step 0 Preflight Healthcheck**, followed by **3 core pipeline stages** (**Audio Extraction / YouTube Fast-Path**, **Batched Transcription**, and **Map-Reduce Summarization**), with optional **`--consolidate`** temporary file cleanup and a full-screen native Rust **`ratatui` Interactive TUI** (`-i` or `.md` targets):
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
     C -->|"Timestamped .srt"| D["Stage 3: Map-Reduce Summarization (+ <<<MEETING_CONTEXT>>>)"]
     YT -->|".srt Fast-Path"| D
     D --> E["Outputs (_ata.md / _resume.md, _metadata.json, .srt) + optional --consolidate"]
-    E -.->|"--experimental -i or --experimental <file>.md"| F["Optional Textual TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
+    E -.->|"-i or <file>.md"| F["Native Rust ratatui TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
     C -.->|"Native Rust SRT Excerpts"| F
 ```
 
@@ -25,7 +25,7 @@ flowchart TD
 1. **Stage 1 · Audio Extraction & YouTube Fast-Path**: Uses `yt-dlp` to fetch existing YouTube subtitles (`.srt`) directly when available (unless `--force` or `--transcribe-only` is set), falling back to downloading audio or extracting local media into 16kHz mono PCM `.wav` via `ffmpeg`.
 2. **Stage 2 · Batched Transcription**: Transcribes normalized audio with `faster-whisper` (`BatchedInferencePipeline`), forwarding `--glossary` / `--context-file` / sidecar terms as `hotwords`, displaying a Rich progress bar, and explicitly unloading CTranslate2 VRAM when done.
 3. **Stage 3 · Map-Reduce Summarization**: Feeds the cleaned transcript and optional `<<<MEETING_CONTEXT>>>` to a local Ollama LLM (`backends/ollama.py`) via Map-Reduce chunking + Stage 3 phonetic entity reconciliation to generate structured Portuguese meeting minutes (`<stem>_ata.md`) or video summaries (`<stem>_resume.md`).
-4. **Optional Cleanup (`--consolidate`) & Interactive TUI (`--experimental`)**: `--consolidate` removes temporary/backup artifacts (`_normalized.wav`, `.srt.orig`, `_context.json`), while `--experimental -i` (or passing a `.md` target with `--experimental`) opens the full-screen Textual TUI.
+4. **Optional Cleanup (`--consolidate`) & Interactive TUI (`-i` / `.md`)**: `--consolidate` removes temporary/backup artifacts (`_normalized.wav`, `.srt.orig`, `_context.json`), while `-i` (or passing a `.md` target directly) opens the full-screen native Rust `ratatui` TUI.
 
 ---
 
@@ -43,7 +43,7 @@ flowchart TD
 | **Summarization & Entity Review** | [`src/clerk/summarize.py`](modules/summarize.md) | Boundary-aware transcript chunking (`split_transcript_smart`), 3-stage Map-Reduce + Stage 3 phonetic entity reconciliation, section parsing, bullet normalization, and noise guard rails. |
 | **LLM Backends** | [`src/clerk/backends/`](modules/backends.md) | `LLMBackend` protocol, `get_backend()` factory, and `OllamaBackend` (`ollama.py`) handling HTTP `/api/generate` & `/api/chat`, missing-model `/api/pull` auto-pull, and `keep_alive: 0` cleanup. |
 | **Prompts & Security** | [`src/clerk/prompts/`](modules/prompts.md) | CPU/GPU/Custom prompt strategies, `inject_meeting_context()`, SRT timestamp stripping, delimiter injection protection (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), tag sanitization, and noise guard rails. |
-| **Interactive TUI & SRT Search** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Full-screen Textual TUI (`src/clerk/tui.py`), scoped single-section LLM refinement, full Ata re-generation, native Rust `.srt` block search (`clerk._core` via `src/clerk/srt_search.py`), diff confirmation, and Undo. |
+| **Interactive TUI & SRT Search** | [`src/clerk/interactive.py`](modules/interactive.md) | Native Rust `ratatui` + `crossterm` TUI (`rust/src/tui/`), scoped single-section LLM refinement, full Ata re-generation, native Rust `.srt` block search (`clerk._core` via `src/clerk/srt_search.py`), inline word-level diff confirmation, and Undo. |
 
 ---
 

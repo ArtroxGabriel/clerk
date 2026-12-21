@@ -6,7 +6,7 @@ Bem-vindo à documentação técnica do **`clerk` (`v3.0.0`)**, uma aplicação 
 
 ## 🚀 Visão Geral da Arquitetura de Alto Nível
 
-O fluxo do `clerk` executa uma **Etapa 0 · Preflight Healthcheck** sensível às opções informadas, seguida por **3 estágios centrais do pipeline** (**Extração de Áudio / Caminho Rápido do YouTube**, **Transcrição em Lote** e **Sumarização Map-Reduce**), com limpeza opcional de arquivos temporários via **`--consolidate`** e uma **Textual TUI Interativa** opcional via **`--experimental`**:
+O fluxo do `clerk` executa uma **Etapa 0 · Preflight Healthcheck** sensível às opções informadas, seguida por **3 estágios centrais do pipeline** (**Extração de Áudio / Caminho Rápido do YouTube**, **Transcrição em Lote** e **Sumarização Map-Reduce**), com limpeza opcional de arquivos temporários via **`--consolidate`** e uma **TUI Interativa nativa em Rust (`ratatui`)** via **`-i`** ou alvos `.md`:
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
     C -->|".srt com timestamps"| D["Estágio 3: Sumarização Map-Reduce (+ <<<MEETING_CONTEXT>>>)"]
     YT -->|"Caminho Rápido .srt"| D
     D --> E["Saídas (_ata.md / _resume.md, _metadata.json, .srt) + --consolidate opcional"]
-    E -.->|"--experimental -i ou --experimental <file>.md"| F["Textual TUI Opcional (Corrigir Termos / Contexto / Refinar Seção / Regerar / Buscar SRT)"]
+    E -.->|"-i ou <file>.md"| F["TUI Nativa em Rust ratatui (Corrigir Termos / Contexto / Refinar Seção / Regerar / Buscar SRT)"]
     C -.->|"Trechos SRT nativos em Rust"| F
 ```
 
@@ -25,7 +25,7 @@ flowchart TD
 1. **Estágio 1 · Extração de Áudio e Caminho Rápido do YouTube**: Usa `yt-dlp` para baixar legendas existentes do YouTube (`.srt`) diretamente quando disponíveis (a menos que `--force` ou `--transcribe-only` esteja definido), recorrendo ao download de áudio ou à extração de mídia local para `.wav` PCM mono 16kHz via `ffmpeg`.
 2. **Estágio 2 · Transcrição em Lote**: Transcreve o áudio normalizado com `faster-whisper` (`BatchedInferencePipeline`), encaminhando termos de `--glossary` / `--context-file` / sidecar como `hotwords`, exibindo uma barra de progresso Rich e descarregando explicitamente a VRAM do CTranslate2 ao concluir.
 3. **Estágio 3 · Sumarização Map-Reduce**: Envia a transcrição limpa e o `<<<MEETING_CONTEXT>>>` opcional para um LLM local no Ollama (`backends/ollama.py`) via divisão Map-Reduce + Etapa 3 de reconciliação fonética de entidades para gerar atas de reunião estruturadas em português (`<stem>_ata.md`) ou resumos de vídeo (`<stem>_resume.md`).
-4. **Limpeza Opcional (`--consolidate`) e TUI Interativa (`--experimental`)**: `--consolidate` remove artefatos temporários/de backup (`_normalized.wav`, `.srt.orig`, `_context.json`), enquanto `--experimental -i` (ou passar um alvo `.md` com `--experimental`) abre a Textual TUI em tela cheia.
+4. **Limpeza Opcional (`--consolidate`) e TUI Interativa (`-i` / `.md`)**: `--consolidate` remove artefatos temporários/de backup (`_normalized.wav`, `.srt.orig`, `_context.json`), enquanto `-i` (ou passar um alvo `.md` diretamente) abre a TUI nativa em Rust `ratatui` em tela cheia.
 
 ---
 
@@ -43,7 +43,7 @@ flowchart TD
 | **Sumarização e Revisão de Entidades** | [`src/clerk/summarize.py`](modules/summarize.md) | Divisão da transcrição respeitando limites de frase (`split_transcript_smart`), Map-Reduce em 3 estágios + Etapa 3 de reconciliação fonética de entidades, parsing de seções, normalização de marcadores e guard rails contra ruído. |
 | **Backends de LLM** | [`src/clerk/backends/`](modules/backends.md) | Protocolo `LLMBackend`, factory `get_backend()` e `OllamaBackend` (`ollama.py`) gerenciando HTTP `/api/generate` e `/api/chat`, auto-pull via `/api/pull` para modelos ausentes e limpeza com `keep_alive: 0`. |
 | **Prompts e Segurança** | [`src/clerk/prompts/`](modules/prompts.md) | Estratégias de prompt CPU/GPU/Custom, `inject_meeting_context()`, remoção de timestamps SRT, proteção contra injeção de prompt por delimitadores (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), sanitização de tags e guard rails contra ruído. |
-| **TUI Interativa e Busca SRT** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Textual TUI em tela cheia (`src/clerk/tui.py`), refinamento de seção única com escopo via LLM, regeração completa da Ata, busca nativa em Rust em blocos `.srt` (`clerk._core` via `src/clerk/srt_search.py`), confirmação por diff e Undo. |
+| **TUI Interativa e Busca SRT** | [`src/clerk/interactive.py`](modules/interactive.md) | TUI nativa em Rust `ratatui` + `crossterm` (`rust/src/tui/`), refinamento de seção única com escopo via LLM, regeração completa da Ata, busca nativa em Rust em blocos `.srt` (`clerk._core` via `src/clerk/srt_search.py`), confirmação por diff com destaque por palavra e Undo. |
 
 ---
 

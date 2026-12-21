@@ -33,7 +33,7 @@ flowchart TD
 
     subgraph ExperimentalTUI["TUI Experimental (--experimental)"]
         INT["interactive.py"]
-        TUI["tui.py"]
+        TUI["rust/src/tui/ (ratatui)"]
         SRT["srt_search.py"]
     end
 
@@ -99,5 +99,5 @@ Fornece o protocolo `LLMBackend` (`base.py`), a factory `get_backend()` (`factor
 ### 10. [Prompts e Segurança (`src/clerk/prompts/`)](prompts.md)
 Implementa o padrão Strategy (`BasePromptStrategy`, `CpuPromptStrategy`, `GpuPromptStrategy` e `CustomPromptStrategy`), `inject_meeting_context()`, remoção de timestamps SRT (`clean_srt_for_prompt`), delimitadores contra injeção de prompt (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), sanitização de tags (`clean_llm_output`) e guard rails contra ruído de ASR (`is_meaningful_transcript`).
 
-### 11. [Refinamento Interativo, TUI e Busca SRT (`src/clerk/interactive.py`, `src/clerk/tui.py` e `src/clerk/srt_search.py`)](interactive.md)
-Alimenta a Textual TUI em tela cheia `--experimental` (`ClerkRefineApp`) com navegação estilo Vim, Localizar e Substituir determinístico (`FixTermModal` com alternâncias Match Case / Whole Word / Regex), edição de `<stem>_context.json` (`ContextModal`), refinamento de seção única com escopo via LLM (`refine_single_section`), regeração completa da Ata (`regenerate_ata_with_context`), busca nativa em Rust em `.srt` (`SearchSrtModal`, `srt_search.py` e `rust/src/srt.rs`), confirmação por diff unificado (`DiffConfirmModal`), consolidação de saídas (`ConsolidateModal`) e Undo entre `.md`, `.srt` e `_context.json`.
+### 11. [Refinamento Interativo, TUI Nativa em Rust e Busca SRT (`src/clerk/interactive.py`, `rust/src/tui/` e `src/clerk/srt_search.py`)](interactive.md)
+Alimenta a TUI nativa em Rust `ratatui` + `crossterm` em tela cheia (`clerk._core.run_tui`) com navegação estilo Vim, Localizar e Substituir determinístico (com alternâncias Match Case / Whole Word / Regex), edição de `<stem>_context.json`, refinamento de seção única com escopo via LLM (`refine_single_section`), regeração completa da Ata (`regenerate_ata_with_context`), busca nativa em Rust em `.srt` (`srt_search.py` e `rust/src/srt.rs`), confirmação por diff unificado com destaque por palavra, consolidação de saídas e Undo entre `.md`, `.srt` e `_context.json`.
