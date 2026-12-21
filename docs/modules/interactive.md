@@ -70,7 +70,7 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 ## 🔍 SRT Search Engine (`src/clerk/srt_search.py`)
 
 1. **Keyword Extraction (`extract_search_keywords(user_message, max_keywords=8)`)**: Tokenizes words `>= 3` characters, drops Portuguese/English `STOPWORDS` (e.g. `que`, `sobre`, `adicione`, `falou`, `the`, `for`), and prioritizes capitalized/numeric tokens ahead of regular terms up to `max_keywords`.
-2. **Line-Number Lookup (`find_matching_lines(srt_path, pattern)`)**: Runs `rg -n -i --no-heading --color=never -e <pattern> <srt_path>`, falling back to `grep -n -i -E -e <pattern> <srt_path>`, and finally pure Python `re.search(..., re.IGNORECASE)`.
+2. **Line-Number Lookup (`find_matching_lines(srt_path, pattern)`)**: Runs a single-pass, case-insensitive native Rust regex search (`clerk._core` / `rust/src/srt.rs`), automatically falling back to literal escaped matching on invalid regex patterns.
 3. **Block Parsing & Windowing (`parse_srt_blocks`, `search_srt_file`)**: Parses `.srt` blocks into line-indexed `SrtBlock` objects, expands each hit by `±window` neighboring blocks (`window=1`), merges overlapping/adjacent intervals, ranks windows by query term frequency, and returns up to `max_results=6` `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).
 
 ---
@@ -83,7 +83,7 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 | `ContextModal` | `c` | `MeetingContext \| None` | Edit `participants`, `background`, and `glossary`; persists immediately to `<stem>_context.json`. |
 | `RefineSectionModal` | `r` | `tuple[str, str] \| None` | Pick a single Ata/Video section and enter a refinement instruction. |
 | `DiffConfirmModal` | `r`, `R`, `d` | `bool` | Displays colored unified diff with Vim scrolling (`j`/`k`/`Ctrl+d`/`Ctrl+u`/`g`/`G`). Uses **Accept & Save / Discard** for LLM proposals or **Close** for session diff (`d`). |
-| `SearchSrtModal` | `s` / `/` | `None` | Interactive `rg` / `grep` / Python search over companion `.srt` with Vim-scrollable timestamped citations. |
+| `SearchSrtModal` | `s` / `/` | `None` | Interactive native Rust (`clerk._core`) search over companion `.srt` with Vim-scrollable timestamped citations. |
 | `ConsolidateModal` | `C` | `bool` | Lists removable temp/backup files with sizes & total freed bytes before deleting them. |
 
 ---
@@ -98,7 +98,7 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 | `C` | Consolidate outputs — remove `.wav`, `.srt.orig`, `_context.json` after confirmation | Yes |
 | `r` | Scoped single-section LLM refinement with diff confirmation | Yes (uses section + context) |
 | `R` | Re-generate full Ata from `.srt` + updated context with diff confirmation | Requires `.srt` |
-| `s` / `/` | Search SRT transcript via `rg` / `grep` / Python | Requires `.srt` |
+| `s` / `/` | Search SRT transcript via native Rust engine (`clerk._core`) | Requires `.srt` |
 | `d` | View unified diff of all changes since session start | Yes |
 | `u` | Undo last change (restores `.md`, `.srt`, and `_context.json` when applicable) | Yes |
 | `q` | Quit TUI and unload Ollama model (`cleanup()`) | Yes |
@@ -128,6 +128,6 @@ When opening an existing `.md` summary with `--experimental` (or running `cli.py
 | `SrtBlock` | `index, start_time, end_time, start_line, end_line, text` | `SrtBlock` | Parsed subtitle block with 1-based file line bounds. |
 | `SrtMatchWindow` | `start_time, end_time, text, matched_indices` | `SrtMatchWindow` | Merged subtitle window with `format_citation()` (`[HH:MM:SS -> HH:MM:SS] text`). |
 | `parse_srt_blocks` | `srt_content: str` | `list[SrtBlock]` | Parses raw `.srt` text into `SrtBlock` objects. |
-| `find_matching_lines` | `srt_path: Path, pattern: str` | `set[int]` | Finds matching 1-based line numbers using `rg` $\rightarrow$ `grep` $\rightarrow$ Python `re`. |
+| `find_matching_lines` | `srt_path: Path, pattern: str` | `set[int]` | Finds matching 1-based line numbers using the native Rust engine (`clerk._core`). |
 | `search_srt_file` | `srt_path: Path, query: str, *, window: int = 1, max_results: int = 6` | `list[SrtMatchWindow]` | Searches SRT and returns top-ranked merged context windows. |
 | `extract_search_keywords` | `user_message: str, max_keywords: int = 8` | `str` | Extracts prioritized search keywords while filtering `STOPWORDS`. |

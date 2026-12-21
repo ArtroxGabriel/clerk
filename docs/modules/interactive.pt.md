@@ -70,7 +70,7 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 ## 🔍 Motor de Busca SRT (`src/clerk/srt_search.py`)
 
 1. **Extração de Palavras-Chave (`extract_search_keywords(user_message, max_keywords=8)`)**: Tokeniza palavras com `>= 3` caracteres, descarta `STOPWORDS` em português/inglês (ex.: `que`, `sobre`, `adicione`, `falou`, `the`, `for`) e prioriza tokens capitalizados/numéricos antes de termos comuns até `max_keywords`.
-2. **Busca por Número de Linha (`find_matching_lines(srt_path, pattern)`)**: Executa `rg -n -i --no-heading --color=never -e <pattern> <srt_path>`, recorrendo a `grep -n -i -E -e <pattern> <srt_path>` e, por fim, a `re.search(..., re.IGNORECASE)` em Python puro.
+2. **Busca por Número de Linha (`find_matching_lines(srt_path, pattern)`)**: Executa busca regex case-insensitive nativa em Rust em passagem única (`clerk._core` / `rust/src/srt.rs`), recorrendo automaticamente à correspondência literal escapada para padrões regex inválidos.
 3. **Análise de Blocos e Janelamento (`parse_srt_blocks`, `search_srt_file`)**: Analisa blocos `.srt` em objetos `SrtBlock` indexados por linha, expande cada ocorrência por `±window` blocos vizinhos (`window=1`), mescla intervalos sobrepostos/adjacentes, ordena janelas por frequência dos termos buscados e retorna até `max_results=6` citações `SrtMatchWindow` (`[HH:MM:SS -> HH:MM:SS] text`).
 
 ---
@@ -83,7 +83,7 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 | `ContextModal` | `c` | `MeetingContext \| None` | Editar `participants`, `background` e `glossary`; persiste imediatamente em `<stem>_context.json`. |
 | `RefineSectionModal` | `r` | `tuple[str, str] \| None` | Escolher uma única seção da Ata/Vídeo e inserir uma instrução de refinamento. |
 | `DiffConfirmModal` | `r`, `R`, `d` | `bool` | Exibe diff unificado colorido com rolagem estilo Vim (`j`/`k`/`Ctrl+d`/`Ctrl+u`/`g`/`G`). Usa **Accept & Save / Discard** para propostas do LLM ou **Close** para o diff da sessão (`d`). |
-| `SearchSrtModal` | `s` / `/` | `None` | Busca interativa via `rg` / `grep` / Python no `.srt` complementar com citações com timestamps roláveis no estilo Vim. |
+| `SearchSrtModal` | `s` / `/` | `None` | Busca interativa nativa em Rust (`clerk._core`) no `.srt` complementar com citações com timestamps roláveis no estilo Vim. |
 | `ConsolidateModal` | `C` | `bool` | Lista arquivos temporários/backup removíveis com tamanhos e total de bytes liberados antes de excluí-los. |
 
 ---
@@ -98,7 +98,7 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 | `C` | Consolidar saídas — remover `.wav`, `.srt.orig` e `_context.json` após confirmação | Sim |
 | `r` | Refinamento por LLM restrito a uma única seção com confirmação por diff | Sim (usa seção + contexto) |
 | `R` | Regenerar a Ata completa a partir do `.srt` + contexto atualizado com confirmação por diff | Requer `.srt` |
-| `s` / `/` | Buscar na transcrição SRT via `rg` / `grep` / Python | Requer `.srt` |
+| `s` / `/` | Buscar na transcrição SRT via motor nativo em Rust (`clerk._core`) | Requer `.srt` |
 | `d` | Visualizar diff unificado de todas as alterações desde o início da sessão | Sim |
 | `u` | Desfazer última alteração (restaura `.md`, `.srt` e `_context.json` quando aplicável) | Sim |
 | `q` | Sair da TUI e descarregar modelo do Ollama (`cleanup()`) | Sim |
@@ -128,6 +128,6 @@ Ao abrir um resumo `.md` existente com `--experimental` (ou executar o pós-pipe
 | `SrtBlock` | `index, start_time, end_time, start_line, end_line, text` | `SrtBlock` | Bloco de legenda analisado com limites de linha no arquivo indexados a partir de 1. |
 | `SrtMatchWindow` | `start_time, end_time, text, matched_indices` | `SrtMatchWindow` | Janela de legenda mesclada com `format_citation()` (`[HH:MM:SS -> HH:MM:SS] text`). |
 | `parse_srt_blocks` | `srt_content: str` | `list[SrtBlock]` | Analisa texto `.srt` bruto em objetos `SrtBlock`. |
-| `find_matching_lines` | `srt_path: Path, pattern: str` | `set[int]` | Encontra números de linha correspondentes (base 1) usando `rg` $\rightarrow$ `grep` $\rightarrow$ `re` do Python. |
+| `find_matching_lines` | `srt_path: Path, pattern: str` | `set[int]` | Encontra números de linha correspondentes (base 1) usando o motor nativo em Rust (`clerk._core`). |
 | `search_srt_file` | `srt_path: Path, query: str, *, window: int = 1, max_results: int = 6` | `list[SrtMatchWindow]` | Busca no SRT e retorna as janelas de contexto mescladas mais relevantes. |
 | `extract_search_keywords` | `user_message: str, max_keywords: int = 8` | `str` | Extrai palavras-chave de busca priorizadas filtrando `STOPWORDS`. |

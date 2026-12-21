@@ -110,6 +110,7 @@ If `run_pipeline()` raises an exception (other than `KeyboardInterrupt` or `type
 | `--skip-healthcheck` | `flag` (`False`) | Bypass Step 0 preflight checks. |
 | `--consolidate` | `flag` (`False`) | Delete `_normalized.wav`, `.srt.orig`, and `_context.json` after finishing. |
 | `--verbose` | `flag` (`False`) | Enable `DEBUG` logging, detailed config panel, and detailed healthcheck/timing tables. |
+| `--version`, `-V` | `flag` (`False`) | Print the application version (`clerk <version>`) and exit immediately. |
 
 ### Presets, Whisper & LLM Options
 | Option | Type / Default | Description |

@@ -24,7 +24,7 @@ flowchart TD
     J -- "not transcribe_only" --> K["GET Ollama /api/tags & check model"]
     J -- No --> L{"interactive or interactive_only?"}
     K --> L
-    L -- Yes --> M["Check SRT search engine (rg / grep / Python)"]
+    L -- Yes --> M["Report native Rust SRT search engine (clerk._core)"]
     L -- No --> N["Return HealthCheckReport"]
     M --> N
 ```
@@ -42,7 +42,7 @@ flowchart TD
 | **Output Directory** | `_check_output_dir_writable(cfg.output_dir)` | `not cfg.interactive_only` | Creates directory if needed and writes a temporary file (`.clerk_health_*`). **Fail** if path is a file or `OSError` occurs. |
 | **Whisper GPU (CUDA)** | `_check_cuda_device(whisper_model, compute_type)` | `needs_audio_pipeline` and `cfg.whisper_device.lower() in ("cuda", "gpu")` | Calls `is_gpu_available()`. **Fail** if no CUDA device is available. |
 | **Ollama Server** | `_check_ollama(cfg.llm_model, base_url=...)` | `not cfg.transcribe_only` | Queries `GET {base_url}/api/tags` (timeout `10.0s`, connect `5.0s`, `trust_env=not is_loopback`). **Pass** if reachable & model matches (exact or `<model>:latest`); **Pass with Warning** (`ok=True, warning=True`) if reachable but model is not pulled yet (auto-pulled on demand); **Fail** on timeout, connection error, or non-200 HTTP status. |
-| **SRT Search Engine** | `_check_srt_search_engine()` | `cfg.interactive or cfg.interactive_only` | Always **Pass**: reports `rg`, `grep`, or `Python fallback` when neither binary is in `PATH`. |
+| **SRT Search Engine** | `_check_srt_search_engine()` | `cfg.interactive or cfg.interactive_only` | Always **Pass**: reports `Using native Rust engine (clerk._core)`. |
 
 ---
 

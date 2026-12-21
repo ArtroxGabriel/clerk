@@ -13,7 +13,7 @@
 - **Isolated Step Execution & Resuming**: Supports running only transcription (`--transcribe-only`), only summarization (`--summarize-only` or passing `.srt` targets directly), experimental interactive Ata refinement (`--experimental -i` / `--experimental --interactive` or passing `.md` targets with `--experimental`), and resuming previous pipeline progress with `--resume` / `-r` (or forcing regeneration with `--force` / `-f`).
 - **Step 0 Preflight Healthcheck**: Runs option-aware preflight checks (`src/clerk/healthcheck.py`) before heavy pipeline stages (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability/model check, and SRT search engine; bypassable via `--skip-healthcheck`).
 - **Context Sidecar & Whisper Hotwords**: Supports `--context`, `--context-file` (`.json`/`.md`/`.txt`), and `--glossary` (comma-separated or `.txt` file), persisted to `<stem>_context.json` (`src/clerk/context.py`). Forwards glossary/participant terms to `faster-whisper`'s `hotwords` and injects `<<<MEETING_CONTEXT>>>` as silent spelling/background reference into Stage 1 & Stage 2 prompts.
-- **Interactive Ata Refinement & SRT Grounding (`v3.0`, Experimental)**: Provides an experimental full-screen, no-scroll **Textual TUI** (`src/clerk/tui.py`, gated behind `--experimental` with `-i` or `.md` targets) backed by deterministic term find/replace (with one-time `.srt.orig` backup), context sidecar editing, scoped single-section LLM refinement (`src/clerk/interactive.py`), full Ata re-generation, `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` search (`src/clerk/srt_search.py`), unified diff confirmation, and Undo.
+- **Interactive Ata Refinement & SRT Grounding (`v3.0`, Experimental)**: Provides an experimental full-screen, no-scroll **Textual TUI** (`src/clerk/tui.py`, gated behind `--experimental` with `-i` or `.md` targets) backed by deterministic term find/replace (with one-time `.srt.orig` backup), context sidecar editing, scoped single-section LLM refinement (`src/clerk/interactive.py`), full Ata re-generation, native Rust `.srt` search (`clerk._core` via `src/clerk/srt_search.py`), unified diff confirmation, and Undo.
 - **Immediate Step File Persistence**: Saves `.wav`, `.srt`, interim metadata, and accepted interactive `.md` edits to disk immediately after each step completes rather than waiting for pipeline completion, ensuring zero data loss if downstream steps fail.
 - **Smart Sentence Chunking**: Automatically breaks long transcripts (> 3000 words) at sentence and clause boundaries to prevent splitting in the middle of sentences or words.
 - **Security & Prompt Injection Protection**: Strips SRT timestamps and wraps prompts in `<<<TRANSCRIPT>>>` and `<<<ITEMS>>>` delimiters. Automatically sanitizes all `<<<...>>>` delimiter tags from final LLM responses (`clean_llm_output`).
@@ -24,8 +24,9 @@
 
 ```text
 clerk/
-├── .github/workflows/ci.yml    # GitHub Actions CI quality gate (Ruff, Pyrefly, Pytest >=85% cov)
+├── .github/workflows/ci.yml    # GitHub Actions CI quality gate (Cargo test, Ruff, Pyrefly, Pytest >=85% cov)
 ├── AGENTS.md                   # Canonical AI agent instructions, project overview & rules
+├── Cargo.toml                  # Rust crate manifest for native PyO3 extension (`clerk._core`)
 ├── benchmarks/                 # Hybrid STT + summarization quality benchmark suite
 │   ├── README.md               # Benchmark workflow, metrics & golden-case guide
 │   ├── evaluate.py             # Deterministic scorer (WER, terms, structure, facts), scorecard & JSONL ledger
@@ -33,10 +34,16 @@ clerk/
 │   └── cases/                  # Golden reference cases (01/05 multi-chunk, 03 single-chunk PT, 04 negative noise)
 ├── docker-compose.yaml         # Local Ollama service & CPU default model auto-pull
 ├── docker-compose.gpu.yaml     # NVIDIA GPU override for Ollama service & GPU model auto-pull
-├── pyproject.toml              # Project configuration, dependencies, CLI entrypoint & scripts
+├── pyproject.toml              # Project configuration (Maturin build backend), dependencies & CLI scripts
+├── rust/
+│   └── src/
+│       ├── lib.rs              # PyO3 module registration (`clerk._core`)
+│       ├── srt.rs              # Native SRT block parser, single-pass search, windowing & keyword extraction
+│       └── text.rs             # Native transcript cleaners, smart chunking, bullet normalizer & section parser
 ├── src/
 │   └── clerk/
 │       ├── __init__.py         # Package initialization & version metadata
+│       ├── _core.pyi           # Type stubs for compiled Rust extension `clerk._core`
 │       ├── audio.py            # FFmpeg audio normalization & yt-dlp YouTube subtitle/audio download
 │       ├── backends/           # LLM inference backends subpackage
 │       │   ├── __init__.py     # Package re-exports
@@ -56,7 +63,7 @@ clerk/
 │       │   ├── cpu.py          # CpuPromptStrategy (compact rules for CPU models)
 │       │   ├── gpu.py          # GpuPromptStrategy (expressive guidelines for GPU models)
 │       │   └── custom.py       # CustomPromptStrategy (template substitution & fallback)
-│       ├── srt_search.py       # SRT block parser & rg -> grep -> Python timestamped search engine
+│       ├── srt_search.py       # Thin Python wrapper over native Rust SRT parser & timestamped search engine
 │       ├── summarize.py        # Summarization coordinator, section parsing & smart transcript chunking
 │       ├── transcribe.py       # faster-whisper BatchedInferencePipeline speech-to-text engine (+ hotwords)
 │       ├── tui.py              # Full-screen alternate-screen Textual TUI (ClerkRefineApp & modals)
@@ -69,7 +76,7 @@ clerk/
     ├── test_interactive.py     # Tests for scoped single-section refinement, full re-generation & SRT resolution
     ├── test_pipeline.py        # Integration tests for end-to-end pipeline & step execution
     ├── test_prompts.py         # Tests for prompt strategy generation, noise detection & custom templates
-    ├── test_srt_search.py      # Tests for SRT block parsing, rg/grep/Python search & windowing
+    ├── test_srt_search.py      # Tests for native Rust SRT block parsing, search & windowing
     ├── test_summarize.py       # Tests for transcript chunking, Ollama calls & empty short-circuiting
     ├── test_transcribe.py      # Tests for Whisper STT transcription, VRAM cleanup & SRT formatting
     └── test_ui.py              # Tests for Rich status panels, diff viewer & interactive prompts
@@ -82,7 +89,8 @@ clerk/
 - **`src/clerk/interactive.py`**: Implements scoped single-section LLM refinement (`refine_single_section`), full Ata re-generation with context (`regenerate_ata_with_context`), companion `.srt` discovery (`resolve_companion_srt`), unified diff generation, and the Textual TUI session launcher (`run_interactive_session`).
 - **`src/clerk/pipeline.py`**: Orchestrates sequential or isolated pipeline steps: Audio extraction $\rightarrow$ Whisper STT transcription $\rightarrow$ Ollama LLM summarization $\rightarrow$ Output file creation.
 - **`src/clerk/prompts/`**: Encapsulates prompt strategy logic (`CpuPromptStrategy`, `GpuPromptStrategy`, `CustomPromptStrategy`), provides `clean_srt_for_prompt`, `clean_llm_output` (universal `<<<...>>>` tag stripper), and `is_meaningful_transcript` (noise/hallucination guard rail).
-- **`src/clerk/srt_search.py`**: Parses `.srt` subtitle files into line-indexed `SrtBlock` objects and executes fast case-insensitive line searches via `rg` (ripgrep), falling back to `grep` and Python `re`, returning merged `±1` neighbor `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).
+- **`src/clerk/srt_search.py` & `rust/src/srt.rs`**: Thin Python wrapper (`SrtBlock`, `SrtMatchWindow`) over the native Rust PyO3 extension (`clerk._core`) that parses `.srt` files, executes single-pass case-insensitive regex/literal searches without external binaries, and returns merged `±1` neighbor `SrtMatchWindow` citations (`[HH:MM:SS -> HH:MM:SS] text`).
+- **`rust/src/text.rs`**: Native Rust implementations for SRT prompt cleaning (`clean_srt_for_prompt`), delimiter tag sanitization (`clean_llm_output`), noise guard rails (`is_meaningful_transcript`), smart sentence/clause chunking (`split_transcript_smart`), markdown bullet normalization, and section header parsing.
 - **`src/clerk/summarize.py`**: Communicates with local Ollama `/api/generate` endpoint, handles smart transcript splitting by sentence/clause boundaries (`split_transcript_smart`), and parses summary section markdown headers.
 - **`src/clerk/transcribe.py`**: Loads `WhisperModel` and `BatchedInferencePipeline` from `faster-whisper`, formats SRT blocks, and generates transcript metadata (language, duration, VAD coverage).
 - **`src/clerk/ui.py`**: Encapsulates all modern visual and interactive terminal presentation using `rich` and `questionary`. Provides startup branding banners, configuration panels, live execution step spinners, completion summary cards, Markdown previews, and keyboard-navigable interactive recovery prompts with seamless non-interactive fallbacks.
@@ -94,6 +102,7 @@ clerk/
 
 Always use the registered `uv` environment runners:
 
+- **Run Rust Tests**: `cargo test` (Unit tests for `rust/src/srt.rs` and `rust/src/text.rs`; rebuild extension with `uv sync --reinstall-package clerk` after Rust edits).
 - **Run Tests**: `uv run clerk-test` (Custom runner script ensuring environment sync; do NOT guess standard pytest).
 - **Type Checking**: `uv run pyrefly check` (Pyrefly is our static type checker and LSP).
 - **Linting / Formatting**: `uv run ruff check`

@@ -23,7 +23,7 @@ graph TD
 1. **Audio Extraction**: For YouTube URLs, first attempts a subtitle fast-path (`yt-dlp` `.srt` download, skipping Whisper unless `--force` or `--transcribe-only` is set); otherwise converts local media files (`.mp3`, `.mp4`, `.wav`, `.mkv`) or downloaded YouTube audio into normalized PCM 16-bit, 16kHz mono `.wav` via `ffmpeg`.
 2. **Batched Transcription**: Transcribes audio in parallel batches using `faster-whisper` (`BatchedInferencePipeline`), forwarding optional `--glossary` / `--context-file` terms as `hotwords`, and outputs a timestamped `.srt` subtitle file.
 3. **Structured Summarization**: Feeds the transcript (and optional `<<<MEETING_CONTEXT>>>` reference) to a local **Ollama** model (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b`, or custom) to produce structured Portuguese meeting minutes / Ata (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Long transcripts are automatically split and consolidated using Map-Reduce followed by Stage 3 phonetic entity reconciliation.
-4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and `rg`/`grep` SRT search.
+4. **Interactive Ata Refinement (`v3.0`, Experimental)**: Optionally opens a full-screen, no-scroll **Textual TUI** (`--experimental -i` or passing an existing `*_ata.md` with `--experimental`) for deterministic Find & Replace (with Match Case, Whole Word, and Regex toggles), editing meeting context/participants, scoped single-section LLM refinement, full Ata re-generation, and native Rust `.srt` search (`clerk._core`).
 
 ---
 
@@ -33,8 +33,8 @@ graph TD
 
 * **Python >= 3.14**
 * **[uv](https://docs.astral.sh/uv/)** package manager
+* **Rust toolchain (`rustc` / `cargo`)** *(for building the native `clerk._core` PyO3 extension via `maturin`)*
 * **FFmpeg** (`apt install ffmpeg` or `brew install ffmpeg`)
-* **ripgrep (`rg`)** *(optional, recommended for fast `.srt` grounding in interactive mode; falls back to `grep` or Python `re`)*
 * **[Ollama](https://ollama.com/)** running locally on port `11434` (either native `ollama serve` or via the included `docker-compose.yaml`):
 
 ```bash
@@ -104,6 +104,7 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--video` | `flag` | `False` | Enforce video summary prompt template (saves summary to `<stem>_resume.md`) |
 | `--meeting` | `flag` | `False` | Enforce meeting minutes (Ata) prompt template (saves summary to `<stem>_ata.md`) |
 | `--verbose` | `flag` | `False` | Enable detailed configuration and step timing logs |
+| `--version`, `-V` | `flag` | `False` | Show the application version and exit |
 
 ---
 
@@ -132,7 +133,7 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 - **`C` · Consolidate**: Remove temporary/backup files (`_normalized.wav`, `.srt.orig`, `_context.json`) after confirmation, keeping only the final `.md`, `_metadata.json`, and `.srt`.
 - **`r` · Refine Section**: Pick a single section (`Contexto`, `Decisões`, etc.) and describe what's missing or wrong. Sends only that section + context + relevant SRT excerpts to Ollama, stitches only that section back in, and requires unified diff confirmation before saving.
 - **`R` · Re-generate**: Re-runs full summarization using the updated `<stem>_context.json` and corrected `.srt` (requires a companion `.srt`), with diff confirmation before overwriting.
-- **`s` / `/` · Search SRT**: Instant `rg` / `grep` search over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.
+- **`s` / `/` · Search SRT**: Instant native Rust search (`clerk._core`) over the `.srt` file displaying timestamped `[HH:MM:SS -> HH:MM:SS]` quotes.
 - **`d` · Diff**: Inspect all changes made since the start of the session.
 - **`u` · Undo**: Revert the last change (restores `.md`, `.srt`, and `_context.json` on disk when applicable).
 - **`q` · Quit**: Exit the TUI and unload the Ollama model from memory.
