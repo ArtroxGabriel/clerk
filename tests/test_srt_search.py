@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 
 from clerk.srt_search import (
     SrtBlock,
@@ -68,27 +67,20 @@ def test_find_matching_lines_with_rg_or_default(tmp_path: Path) -> None:
     assert 8 in lines
 
 
-def test_find_matching_lines_falls_back_to_grep_when_rg_missing(tmp_path: Path) -> None:
+def test_find_matching_lines_handles_unicode_case_insensitive(tmp_path: Path) -> None:
     srt_file = tmp_path / "meeting.srt"
     srt_file.write_text(SAMPLE_SRT, encoding="utf-8")
 
-    def fake_which(cmd: str) -> str | None:
-        if cmd == "rg":
-            return None
-        return "/usr/bin/grep"
-
-    with patch("clerk.srt_search.shutil.which", side_effect=fake_which):
-        lines = find_matching_lines(srt_file, "Mônica")
+    lines = find_matching_lines(srt_file, "mônica")
     assert 13 in lines
 
 
-def test_find_matching_lines_falls_back_to_python_when_binaries_missing(tmp_path: Path) -> None:
+def test_find_matching_lines_falls_back_to_literal_on_invalid_regex(tmp_path: Path) -> None:
     srt_file = tmp_path / "meeting.srt"
-    srt_file.write_text(SAMPLE_SRT, encoding="utf-8")
+    srt_file.write_text("1\n00:00:01,000 --> 00:00:02,000\nCheck [unclosed deploy\n", encoding="utf-8")
 
-    with patch("clerk.srt_search.shutil.which", return_value=None):
-        lines = find_matching_lines(srt_file, "deploy")
-    assert 18 in lines
+    lines = find_matching_lines(srt_file, "[unclosed")
+    assert 3 in lines
 
 
 def test_search_srt_file_handles_regex_special_chars_safely(tmp_path: Path) -> None:

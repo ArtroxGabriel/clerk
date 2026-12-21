@@ -2,15 +2,17 @@ name: Quality Gate
 
 on:
   workflow_call:
-  push:
-    branches-ignore: ["main", "master"]
   pull_request:
     branches: ["main", "master"]
 
 jobs:
   quality-gate:
-    name: Code Quality & Unit Tests (>=85% cov)
+    name: Code Quality & Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,18 +22,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Unit Tests
+        run: cargo test
+
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version-file: ".python-version"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --all-groups --frozen
+        run: uv sync --all-groups --frozen --python ${{ matrix.python-version }}
 
       - name: Linting (Ruff)
         run: uv run ruff check

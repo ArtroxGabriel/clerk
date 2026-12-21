@@ -18,7 +18,7 @@ flowchart TD
     YT -->|".srt Fast-Path"| D
     D --> E["Outputs (_ata.md / _resume.md, _metadata.json, .srt) + optional --consolidate"]
     E -.->|"--experimental -i or --experimental <file>.md"| F["Optional Textual TUI (Fix Terms / Context / Refine Section / Re-generate / SRT Search)"]
-    C -.->|"rg / grep SRT Excerpts"| F
+    C -.->|"Native Rust SRT Excerpts"| F
 ```
 
 0. **Step 0 · Preflight Healthcheck**: Verifies only the dependencies required by your resolved options (`yt-dlp`, `ffmpeg`, writable output dir, CUDA GPU, Ollama reachability/model readiness, and SRT search engine; bypass with `--skip-healthcheck`).
@@ -43,7 +43,7 @@ flowchart TD
 | **Summarization & Entity Review** | [`src/clerk/summarize.py`](modules/summarize.md) | Boundary-aware transcript chunking (`split_transcript_smart`), 3-stage Map-Reduce + Stage 3 phonetic entity reconciliation, section parsing, bullet normalization, and noise guard rails. |
 | **LLM Backends** | [`src/clerk/backends/`](modules/backends.md) | `LLMBackend` protocol, `get_backend()` factory, and `OllamaBackend` (`ollama.py`) handling HTTP `/api/generate` & `/api/chat`, missing-model `/api/pull` auto-pull, and `keep_alive: 0` cleanup. |
 | **Prompts & Security** | [`src/clerk/prompts/`](modules/prompts.md) | CPU/GPU/Custom prompt strategies, `inject_meeting_context()`, SRT timestamp stripping, delimiter injection protection (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), tag sanitization, and noise guard rails. |
-| **Interactive TUI & SRT Search** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Full-screen Textual TUI (`src/clerk/tui.py`), scoped single-section LLM refinement, full Ata re-generation, `rg` $\rightarrow$ `grep` $\rightarrow$ Python `.srt` block search (`src/clerk/srt_search.py`), diff confirmation, and Undo. |
+| **Interactive TUI & SRT Search** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Full-screen Textual TUI (`src/clerk/tui.py`), scoped single-section LLM refinement, full Ata re-generation, native Rust `.srt` block search (`clerk._core` via `src/clerk/srt_search.py`), diff confirmation, and Undo. |
 
 ---
 

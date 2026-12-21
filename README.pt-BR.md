@@ -23,7 +23,7 @@ graph TD
 1. **Extração de Áudio**: Para URLs do YouTube, tenta primeiro o caminho rápido de legendas (download de `.srt` via `yt-dlp`, pulando o Whisper a menos que `--force` ou `--transcribe-only` esteja ativo); caso contrário, converte arquivos de mídia locais (`.mp3`, `.mp4`, `.wav`, `.mkv`) ou áudio baixado do YouTube para `.wav` PCM 16-bit, 16kHz mono normalizado via `ffmpeg`.
 2. **Transcrição em Lote**: Transcreve o áudio em lotes paralelos usando `faster-whisper` (`BatchedInferencePipeline`), encaminhando termos opcionais de `--glossary` / `--context-file` como `hotwords`, e gera um arquivo de legendas `.srt` com timestamps.
 3. **Sumarização Estruturada**: Envia a transcrição (e a referência opcional `<<<MEETING_CONTEXT>>>`) para um modelo **Ollama** local (`LiquidAI/lfm2.5-1.2b-instruct`, `gemma4:e2b` ou personalizado) para produzir uma ata de reunião estruturada em português (*Contexto*, *Pauta e discussões*, *Decisões*, *Encaminhamentos*, *Pendências*). Transcrições longas são divididas e consolidadas automaticamente com Map-Reduce, seguidas pela Etapa 3 de reconciliação fonética de entidades.
-4. **Refinamento Interativo da Ata (`v3.0`, Experimental)**: Opcionalmente abre uma **Textual TUI** em tela cheia sem rolagem externa (`--experimental -i` ou passando um `*_ata.md` existente com `--experimental`) para Localizar e Substituir determinístico (com alternância de Diferenciar Maiúsculas/Minúsculas, Palavra Inteira e Regex), edição de contexto/participantes da reunião, refinamento de seção única com escopo via LLM, regeração completa da Ata e busca no SRT com `rg`/`grep`.
+4. **Refinamento Interativo da Ata (`v3.0`, Experimental)**: Opcionalmente abre uma **Textual TUI** em tela cheia sem rolagem externa (`--experimental -i` ou passando um `*_ata.md` existente com `--experimental`) para Localizar e Substituir determinístico (com alternância de Diferenciar Maiúsculas/Minúsculas, Palavra Inteira e Regex), edição de contexto/participantes da reunião, refinamento de seção única com escopo via LLM, regeração completa da Ata e busca nativa em Rust no `.srt` (`clerk._core`).
 
 ---
 
@@ -31,10 +31,10 @@ graph TD
 
 ### Pré-requisitos
 
-* **Python >= 3.14**
+* **Python >= 3.12**
 * Gerenciador de pacotes **[uv](https://docs.astral.sh/uv/)**
+* **Toolchain Rust (`rustc` / `cargo`)** *(para compilar a extensão nativa PyO3 `clerk._core` via `maturin`)*
 * **FFmpeg** (`apt install ffmpeg` ou `brew install ffmpeg`)
-* **ripgrep (`rg`)** *(opcional, recomendado para busca rápida no `.srt` no modo interativo; faz fallback para `grep` ou `re` do Python)*
 * **[Ollama](https://ollama.com/)** em execução localmente na porta `11434` (seja com `ollama serve` nativo ou pelo `docker-compose.yaml` incluído):
 
 ```bash
@@ -104,6 +104,7 @@ uv run clerk <path_or_youtube_url> [OPTIONS]
 | `--video` | `flag` | `False` | Força o template de prompt de resumo de vídeo (salva o resumo em `<stem>_resume.md`) |
 | `--meeting` | `flag` | `False` | Força o template de prompt de ata de reunião (salva o resumo em `<stem>_ata.md`) |
 | `--verbose` | `flag` | `False` | Habilita logs detalhados de configuração e tempos de execução por etapa |
+| `--version`, `-V` | `flag` | `False` | Exibe a versão da aplicação e encerra |
 
 ---
 
@@ -132,7 +133,7 @@ uv run clerk output/meeting_ata.md --gpu --experimental
 - **`C` · Consolidate**: Remove arquivos temporários/de backup (`_normalized.wav`, `.srt.orig`, `_context.json`) após confirmação, mantendo apenas `.md`, `_metadata.json` e `.srt` finais.
 - **`r` · Refine Section**: Escolha uma única seção (`Contexto`, `Decisões`, etc.) e descreva o que está faltando ou incorreto. Envia apenas essa seção + contexto + trechos relevantes do SRT para o Ollama, reinsere apenas essa seção e exige confirmação via diff unificado antes de salvar.
 - **`R` · Re-generate**: Executa novamente a sumarização completa usando o `<stem>_context.json` atualizado e o `.srt` corrigido (requer um `.srt` complementar), com confirmação via diff antes de sobrescrever.
-- **`s` / `/` · Search SRT**: Busca instantânea com `rg` / `grep` no arquivo `.srt`, exibindo citações com timestamps `[HH:MM:SS -> HH:MM:SS]`.
+- **`s` / `/` · Search SRT**: Busca instantânea nativa em Rust (`clerk._core`) no arquivo `.srt`, exibindo citações com timestamps `[HH:MM:SS -> HH:MM:SS]`.
 - **`d` · Diff**: Inspeciona todas as alterações feitas desde o início da sessão.
 - **`u` · Undo**: Reverte a última alteração (restaura `.md`, `.srt` e `_context.json` no disco quando aplicável).
 - **`q` · Quit**: Sai da TUI e descarrega o modelo Ollama da memória.

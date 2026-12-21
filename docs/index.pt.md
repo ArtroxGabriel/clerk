@@ -18,7 +18,7 @@ flowchart TD
     YT -->|"Caminho Rápido .srt"| D
     D --> E["Saídas (_ata.md / _resume.md, _metadata.json, .srt) + --consolidate opcional"]
     E -.->|"--experimental -i ou --experimental <file>.md"| F["Textual TUI Opcional (Corrigir Termos / Contexto / Refinar Seção / Regerar / Buscar SRT)"]
-    C -.->|"Trechos SRT via rg / grep"| F
+    C -.->|"Trechos SRT nativos em Rust"| F
 ```
 
 0. **Etapa 0 · Preflight Healthcheck**: Verifica apenas as dependências exigidas pelas opções resolvidas (`yt-dlp`, `ffmpeg`, diretório de saída gravável, GPU CUDA, acessibilidade do Ollama/prontidão do modelo e motor de busca SRT; ignore com `--skip-healthcheck`).
@@ -43,7 +43,7 @@ flowchart TD
 | **Sumarização e Revisão de Entidades** | [`src/clerk/summarize.py`](modules/summarize.md) | Divisão da transcrição respeitando limites de frase (`split_transcript_smart`), Map-Reduce em 3 estágios + Etapa 3 de reconciliação fonética de entidades, parsing de seções, normalização de marcadores e guard rails contra ruído. |
 | **Backends de LLM** | [`src/clerk/backends/`](modules/backends.md) | Protocolo `LLMBackend`, factory `get_backend()` e `OllamaBackend` (`ollama.py`) gerenciando HTTP `/api/generate` e `/api/chat`, auto-pull via `/api/pull` para modelos ausentes e limpeza com `keep_alive: 0`. |
 | **Prompts e Segurança** | [`src/clerk/prompts/`](modules/prompts.md) | Estratégias de prompt CPU/GPU/Custom, `inject_meeting_context()`, remoção de timestamps SRT, proteção contra injeção de prompt por delimitadores (`<<<TRANSCRIPT>>>`, `<<<ITEMS>>>`, `<<<MEETING_CONTEXT>>>`, `<<<DRAFT>>>`), sanitização de tags e guard rails contra ruído. |
-| **TUI Interativa e Busca SRT** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Textual TUI em tela cheia (`src/clerk/tui.py`), refinamento de seção única com escopo via LLM, regeração completa da Ata, busca em blocos `.srt` via `rg` $\rightarrow$ `grep` $\rightarrow$ Python (`src/clerk/srt_search.py`), confirmação por diff e Undo. |
+| **TUI Interativa e Busca SRT** *(Experimental: `--experimental`)* | [`src/clerk/interactive.py`](modules/interactive.md) | Textual TUI em tela cheia (`src/clerk/tui.py`), refinamento de seção única com escopo via LLM, regeração completa da Ata, busca nativa em Rust em blocos `.srt` (`clerk._core` via `src/clerk/srt_search.py`), confirmação por diff e Undo. |
 
 ---
 

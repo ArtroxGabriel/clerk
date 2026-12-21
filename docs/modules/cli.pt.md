@@ -110,6 +110,7 @@ Se `run_pipeline()` lançar uma exceção (exceto `KeyboardInterrupt` ou `typer.
 | `--skip-healthcheck` | `flag` (`False`) | Ignora as verificações prévias da Etapa 0. |
 | `--consolidate` | `flag` (`False`) | Remove `_normalized.wav`, `.srt.orig` e `_context.json` após finalizar. |
 | `--verbose` | `flag` (`False`) | Habilita logging `DEBUG`, painel detalhado de configuração e tabelas detalhadas de healthcheck/tempos. |
+| `--version`, `-V` | `flag` (`False`) | Exibe a versão da aplicação (`clerk <version>`) e encerra imediatamente. |
 
 ### Presets, Whisper e Opções de LLM
 | Opção | Tipo / Padrão | Descrição |

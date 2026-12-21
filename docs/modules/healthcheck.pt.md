@@ -24,7 +24,7 @@ flowchart TD
     J -- "não transcribe_only" --> K["GET Ollama /api/tags e verificar modelo"]
     J -- Não --> L{"interactive ou interactive_only?"}
     K --> L
-    L -- Sim --> M["Verificar motor de busca SRT (rg / grep / Python)"]
+    L -- Sim --> M["Informar motor nativo em Rust de busca SRT (clerk._core)"]
     L -- Não --> N["Retornar HealthCheckReport"]
     M --> N
 ```
@@ -42,7 +42,7 @@ flowchart TD
 | **Diretório de Saída** | `_check_output_dir_writable(cfg.output_dir)` | `not cfg.interactive_only` | Cria o diretório se necessário e grava um arquivo temporário (`.clerk_health_*`). **Fail** se o caminho for um arquivo ou ocorrer `OSError`. |
 | **GPU Whisper (CUDA)** | `_check_cuda_device(whisper_model, compute_type)` | `needs_audio_pipeline` e `cfg.whisper_device.lower() in ("cuda", "gpu")` | Chama `is_gpu_available()`. **Fail** se nenhum dispositivo CUDA estiver disponível. |
 | **Servidor Ollama** | `_check_ollama(cfg.llm_model, base_url=...)` | `not cfg.transcribe_only` | Consulta `GET {base_url}/api/tags` (timeout `10.0s`, conexão `5.0s`, `trust_env=not is_loopback`). **Pass** se acessível e o modelo corresponder (exato ou `<model>:latest`); **Pass with Warning** (`ok=True, warning=True`) se acessível mas o modelo ainda não foi baixado (baixado automaticamente sob demanda); **Fail** em timeout, erro de conexão ou status HTTP diferente de 200. |
-| **Motor de Busca SRT** | `_check_srt_search_engine()` | `cfg.interactive or cfg.interactive_only` | Sempre **Pass**: informa `rg`, `grep` ou `Python fallback` quando nenhum dos dois binários está no `PATH`. |
+| **Motor de Busca SRT** | `_check_srt_search_engine()` | `cfg.interactive or cfg.interactive_only` | Sempre **Pass**: informa `Using native Rust engine (clerk._core)`. |
 
 ---
 
