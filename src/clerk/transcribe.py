@@ -6,8 +6,11 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
-from faster_whisper import BatchedInferencePipeline, WhisperModel
+# Lazy-loaded in transcribe_file to keep CLI startup fast while preserving patch targets.
+BatchedInferencePipeline: Any = None
+WhisperModel: Any = None
 
 logger = logging.getLogger(__name__)
 
@@ -126,14 +129,25 @@ def transcribe_file(
     if compute_type == "int8" and (device.lower() in ("cuda", "gpu") or device.lower().startswith("cuda")):
         effective_compute_type = "int8_float16"
 
+    whisper_model_cls = WhisperModel
+    batched_pipeline_cls = BatchedInferencePipeline
+    if whisper_model_cls is None or batched_pipeline_cls is None:
+        from faster_whisper import BatchedInferencePipeline as _BatchedInferencePipeline
+        from faster_whisper import WhisperModel as _WhisperModel
+
+        if whisper_model_cls is None:
+            whisper_model_cls = _WhisperModel
+        if batched_pipeline_cls is None:
+            batched_pipeline_cls = _BatchedInferencePipeline
+
     download_root = _resolve_download_root()
-    model = WhisperModel(
+    model = whisper_model_cls(
         model_name,
         device=device,
         compute_type=effective_compute_type,
         download_root=download_root,
     )
-    batched_model = BatchedInferencePipeline(model=model)
+    batched_model = batched_pipeline_cls(model=model)
 
     whisper_language = None if (language and language.lower() == "auto") else language
     clean_hotwords = hotwords.strip() if hotwords and hotwords.strip() else None

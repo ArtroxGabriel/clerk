@@ -773,3 +773,30 @@ def test_cli_consolidate_flag_removes_temp_files_after_pipeline(tmp_path: Path) 
     assert summary_file.exists()
     assert meta_file.exists()
     assert srt_file.exists()
+
+
+def test_cli_import_does_not_eagerly_load_heavy_dependencies() -> None:
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, clerk.cli; "
+            "assert 'faster_whisper' not in sys.modules, 'faster_whisper loaded eagerly'; "
+            "assert 'questionary' not in sys.modules, 'questionary loaded eagerly'",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_cli_version_flag() -> None:
+    from clerk import __version__
+
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert f"clerk {__version__}" in result.output
