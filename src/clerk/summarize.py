@@ -8,6 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+from clerk import _core
+
 from .backends import (
     DEFAULT_LLM_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
@@ -34,73 +36,7 @@ def split_transcript_smart(
     max_words: int = DEFAULT_MAX_WORDS_PER_CHUNK,
 ) -> list[str]:
     """Splits transcript into chunks without breaking mid-sentence, word, or phrase."""
-    cleaned = clean_srt_for_prompt(transcript)
-    if not cleaned:
-        return []
-
-    lines = cleaned.splitlines()
-    units: list[str] = []
-
-    for line in lines:
-        line_str = line.strip()
-        if not line_str:
-            continue
-        sub_sentences = re.split(r"(?<=[.!?])\s+", line_str)
-        for s in sub_sentences:
-            if s.strip():
-                units.append(s.strip())
-
-    chunks: list[str] = []
-    current_chunk: list[str] = []
-    current_word_count = 0
-
-    for unit in units:
-        words = unit.split()
-        unit_word_count = len(words)
-        if not words:
-            continue
-
-        if unit_word_count > max_words:
-            if current_chunk:
-                chunks.append(" ".join(current_chunk))
-                current_chunk = []
-                current_word_count = 0
-
-            clauses = re.split(r"(?<=[,;:])\s+", unit)
-            if len(clauses) == 1:
-                for i in range(0, len(words), max_words):
-                    chunks.append(" ".join(words[i : i + max_words]))
-            else:
-                sub_chunk: list[str] = []
-                sub_count = 0
-                for clause in clauses:
-                    c_words = clause.split()
-                    if not c_words:
-                        continue
-                    if sub_count + len(c_words) > max_words and sub_chunk:
-                        chunks.append(" ".join(sub_chunk))
-                        sub_chunk = [clause]
-                        sub_count = len(c_words)
-                    else:
-                        sub_chunk.append(clause)
-                        sub_count += len(c_words)
-                if sub_chunk:
-                    chunks.append(" ".join(sub_chunk))
-            continue
-
-        if current_word_count + unit_word_count > max_words:
-            if current_chunk:
-                chunks.append(" ".join(current_chunk))
-            current_chunk = [unit]
-            current_word_count = unit_word_count
-        else:
-            current_chunk.append(unit)
-            current_word_count += unit_word_count
-
-    if current_chunk:
-        chunks.append(" ".join(current_chunk))
-
-    return chunks
+    return _core.split_transcript_smart(transcript, max_words)
 
 
 split_transcript_by_words = split_transcript_smart
@@ -132,14 +68,7 @@ def format_empty_fallback(section: str, primary_section: str) -> str:
 
 def normalize_markdown_bullets(text: str) -> str:
     """Normalizes leading `- ` or numbered markdown list markers to `* ` outside headers."""
-    lines: list[str] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            lines.append(line)
-            continue
-        lines.append(re.sub(r"^(\s*)(?:[-+]|\d+\.)\s+", r"\1* ", line))
-    return "\n".join(lines)
+    return _core.normalize_markdown_bullets(text)
 
 
 def unload_ollama_model(
@@ -152,60 +81,7 @@ def unload_ollama_model(
 
 
 def parse_summary_sections(summary: str, is_video: bool = False) -> dict[str, list[str]]:
-    config = get_summary_config(is_video)
-    sections: dict[str, list[str]] = {sec: [] for sec in config.sections}
-    current_section: str | None = None
-
-    regex_pattern = (
-        r"^#{1,4}\s*(?:\*\*|__)?(?:\d+[\.\)]\s*)?("
-        + "|".join(re.escape(sec) for sec in config.sections)
-        + r")\b"
-    )
-
-    for line in summary.splitlines():
-        line_strip = line.strip()
-        if not line_strip:
-            continue
-
-        header_match = re.match(regex_pattern, line_strip, re.IGNORECASE)
-
-        if header_match:
-            matched_name = header_match.group(1).lower()
-            for key in sections:
-                if key.lower() == matched_name:
-                    current_section = key
-                    break
-            continue
-
-        if current_section:
-            item_match = re.match(r"^([-*]|\d+\.)\s*(.*)$", line_strip)
-            content = item_match.group(2).strip() if item_match else line_strip
-            lower_content = content.lower()
-
-            if content and not any(
-                phrase in lower_content
-                for phrase in [
-                    "nenhuma registrada",
-                    "nenhum contexto",
-                    "nenhum encaminhamento",
-                    "nenhum ponto",
-                    "nenhum resumo",
-                    "nenhuma decisão",
-                    "nenhuma pendência",
-                    "não foram registradas decisões",
-                    "não foram tomadas decisões",
-                    "não foram formalizadas decisões",
-                    "não houve registro de decisão",
-                    "não houve decisões",
-                    "sem pendências formais",
-                    "não há",
-                    "none registered",
-                    "no summary",
-                ]
-            ):
-                sections[current_section].append(content)
-
-    return sections
+    return dict(_core.parse_summary_sections(summary, is_video))
 
 
 def _call_ollama_generate(

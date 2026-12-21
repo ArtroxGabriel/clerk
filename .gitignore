@@ -21,4 +21,9 @@ site/
 .env
 .ai-jail
 
+# Rust / Maturin build artifacts
+target/
+src/clerk/*.so
+src/clerk/*.pyd
+
 

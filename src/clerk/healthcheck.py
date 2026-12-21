@@ -164,10 +164,7 @@ def _check_ollama(model_name: str, base_url: str | None = None) -> HealthCheckIt
 
 
 def _check_srt_search_engine() -> HealthCheckItem:
-    for binary in ("rg", "grep"):
-        if shutil.which(binary):
-            return HealthCheckItem(name="SRT Search Engine", ok=True, detail=f"Using {binary}")
-    return HealthCheckItem(name="SRT Search Engine", ok=True, detail="Using Python fallback (rg/grep not in PATH)")
+    return HealthCheckItem(name="SRT Search Engine", ok=True, detail="Using native Rust engine (clerk._core)")
 
 
 def run_healthcheck(

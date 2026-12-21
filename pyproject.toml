@@ -33,8 +33,13 @@ clerk = "clerk.cli:app"
 clerk-test = "pytest:main"
 
 [build-system]
-requires = ["uv_build>=0.11.28"]
-build-backend = "uv_build"
+requires = ["maturin>=1.8,<2.0"]
+build-backend = "maturin"
+
+[tool.maturin]
+python-source = "src"
+module-name = "clerk._core"
+features = ["pyo3/extension-module"]
 
 [dependency-groups]
 dev = [
