@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import questionary
 from rich.console import Console, Group
 from rich.markdown import Markdown
 from rich.panel import Panel
@@ -328,6 +327,8 @@ def prompt_recovery_menu(
 
     if not interactive:
         return current_llm, current_whisper, current_compute, current_device, False
+
+    import questionary
 
     choices = [
         questionary.Choice(f"1. Enter a new LLM model name (current: {current_llm})", value="1"),

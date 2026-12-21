@@ -6,10 +6,10 @@ import sys
 import time
 from pathlib import Path
 
-import questionary
 import typer
 from rich.logging import RichHandler
 
+from . import __version__
 from .audio import download_youtube_audio, download_youtube_subtitles
 from .config import (
     EXIT_ERROR,
@@ -162,6 +162,8 @@ def _prompt_preflight_context() -> MeetingContext | None:
     """Optional pre-summary prompt in interactive mode for participants, background, and glossary."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return None
+    import questionary
+
     console = get_console()
     console.print("[bold cyan]Optional pre-summary context[/bold cyan] [dim](press Enter to skip any field)[/dim]")
     try:
@@ -241,6 +243,12 @@ def _run_pipeline_with_recovery(
                 continue
             logger.exception("Pipeline execution failed")
             raise typer.Exit(code=EXIT_ERROR) from e
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"clerk {__version__}")
+        raise typer.Exit()
 
 
 @app.command()
@@ -348,6 +356,14 @@ def main(
         help="Remove temporary/backup files (_normalized.wav, .srt.orig, _context.json) after finishing, keeping only .md, _metadata.json, and .srt.",
     ),
     verbose: bool = typer.Option(False, "--verbose"),
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the application version and exit.",
+    ),
 ) -> None:
     configure_logging(verbose)
     cfg = resolve_cli_config(
