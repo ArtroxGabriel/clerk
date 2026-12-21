@@ -1,0 +1,491 @@
+pub mod io;
+pub mod render;
+pub mod state;
+
+use std::fs;
+use std::io as stdio;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use crossterm::event::{self, Event, KeyEventKind};
+use crossterm::execute;
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+
+use crate::srt;
+use io::{consolidate_outputs, load_context, parse_csv_items, save_context};
+use state::{Action, AppState, Modal, UndoSnapshot};
+
+enum WorkerMessage {
+    Proposal {
+        proposed_ata: String,
+        description: String,
+    },
+    Error(String),
+}
+
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn enter() -> stdio::Result<Self> {
+        enable_raw_mode()?;
+        let mut stdout = stdio::stdout();
+        execute!(stdout, EnterAlternateScreen)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let mut stdout = stdio::stdout();
+        let _ = execute!(stdout, LeaveAlternateScreen);
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    summary_path,
+    srt_path,
+    context_path,
+    llm_model,
+    is_video,
+    is_gpu,
+    on_refine_section,
+    on_regenerate,
+    on_preview_replace,
+    on_apply_replace,
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn run_tui(
+    py: Python<'_>,
+    summary_path: String,
+    srt_path: Option<String>,
+    context_path: String,
+    llm_model: String,
+    is_video: bool,
+    is_gpu: bool,
+    on_refine_section: Py<PyAny>,
+    on_regenerate: Py<PyAny>,
+    on_preview_replace: Py<PyAny>,
+    on_apply_replace: Py<PyAny>,
+) -> PyResult<()> {
+    let summary_pb = PathBuf::from(&summary_path);
+    let srt_pb = srt_path.map(PathBuf::from);
+    let context_pb = PathBuf::from(&context_path);
+
+    let initial_ata = fs::read_to_string(&summary_pb)
+        .map_err(|e| PyRuntimeError::new_err(format!("Failed to read summary file: {e}")))?;
+    let context = load_context(&context_pb);
+
+    let mut state = AppState::new(
+        summary_pb,
+        srt_pb,
+        context_pb,
+        llm_model,
+        is_video,
+        is_gpu,
+        initial_ata,
+        context,
+    );
+
+    py.allow_threads(move || -> Result<(), String> {
+        let _guard =
+            TerminalGuard::enter().map_err(|e| format!("Failed to initialize terminal: {e}"))?;
+        let backend = CrosstermBackend::new(stdio::stdout());
+        let mut terminal =
+            Terminal::new(backend).map_err(|e| format!("Failed to create ratatui terminal: {e}"))?;
+
+        let (tx, rx) = mpsc::channel::<WorkerMessage>();
+
+        loop {
+            while let Ok(msg) = rx.try_recv() {
+                state.busy = false;
+                match msg {
+                    WorkerMessage::Proposal {
+                        proposed_ata,
+                        description,
+                    } => {
+                        state.status = format!("Proposal ready ({description}). Review diff.");
+                        state.open_proposal_diff(proposed_ata, description);
+                    }
+                    WorkerMessage::Error(err) => {
+                        state.status = format!("LLM error: {err}");
+                    }
+                }
+            }
+
+            terminal
+                .draw(|f| render::draw(f, &state))
+                .map_err(|e| format!("Draw error: {e}"))?;
+
+            if !event::poll(Duration::from_millis(80))
+                .map_err(|e| format!("Event poll error: {e}"))?
+            {
+                continue;
+            }
+
+            let Event::Key(key) =
+                event::read().map_err(|e| format!("Event read error: {e}"))?
+            else {
+                continue;
+            };
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+
+            let height = terminal.size().map(|s| s.height).unwrap_or(24);
+            let action = state.handle_key(key, height);
+
+            match action {
+                Action::None => {}
+                Action::Quit => break,
+                Action::PreviewFixTerm => {
+                    if let Modal::FixTerm(ref mut st) = state.modal {
+                        if st.wrong.trim().is_empty() {
+                            st.preview_ata_hits = 0;
+                            st.preview_srt_hits = 0;
+                            st.preview_samples.clear();
+                            st.preview_error = None;
+                        } else {
+                            let srt_text = state
+                                .srt_path
+                                .as_ref()
+                                .and_then(|p| fs::read_to_string(p).ok());
+                            let res = Python::with_gil(|py| {
+                                on_preview_replace.call1(
+                                    py,
+                                    (
+                                        st.wrong.as_str(),
+                                        st.right.as_str(),
+                                        state.current_ata.as_str(),
+                                        srt_text.as_deref(),
+                                        st.match_case,
+                                        st.whole_word,
+                                        st.use_regex,
+                                    ),
+                                )
+                                .and_then(|obj| {
+                                    obj.extract::<(usize, usize, Vec<String>, Option<String>)>(py)
+                                })
+                            });
+                            match res {
+                                Ok((ata_hits, srt_hits, samples, err)) => {
+                                    st.preview_ata_hits = ata_hits;
+                                    st.preview_srt_hits = srt_hits;
+                                    st.preview_samples = samples;
+                                    st.preview_error = err;
+                                }
+                                Err(e) => {
+                                    st.preview_error = Some(e.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                Action::ApplyFixTerm {
+                    wrong,
+                    right,
+                    match_case,
+                    whole_word,
+                    use_regex,
+                } => {
+                    let prev_ata = state.current_ata.clone();
+                    let prev_srt = state
+                        .srt_path
+                        .as_ref()
+                        .and_then(|p| fs::read_to_string(p).ok());
+                    let prev_ctx = state.context.clone();
+
+                    let res = Python::with_gil(|py| {
+                        on_apply_replace
+                            .call1(
+                                py,
+                                (
+                                    wrong.as_str(),
+                                    right.as_str(),
+                                    match_case,
+                                    whole_word,
+                                    use_regex,
+                                ),
+                            )
+                            .and_then(|obj| obj.extract::<(usize, usize, bool, String)>(py))
+                    });
+
+                    match res {
+                        Ok((ata_hits, srt_hits, backup_created, updated_ata)) => {
+                            if ata_hits == 0 && srt_hits == 0 {
+                                state.status = format!("No occurrences of '{wrong}' found.");
+                            } else {
+                                state.undo_stack.push(UndoSnapshot {
+                                    ata_text: prev_ata,
+                                    srt_text: prev_srt,
+                                    context_data: Some(prev_ctx),
+                                    description: format!("Fix '{wrong}' -> '{right}'"),
+                                });
+                                state.current_ata = updated_ata;
+                                state.context = load_context(&state.context_path);
+                                let backup_note = if backup_created {
+                                    " (.srt.orig backup created)"
+                                } else {
+                                    ""
+                                };
+                                state.status = format!(
+                                    "Replaced '{wrong}' -> '{right}' ({ata_hits} Ata, {srt_hits} SRT){backup_note}."
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            state.status = format!("Replace failed: {e}");
+                        }
+                    }
+                }
+                Action::SaveContext {
+                    participants,
+                    background,
+                    glossary,
+                } => {
+                    state.context.participants = parse_csv_items(&participants);
+                    state.context.background = background.trim().to_string();
+                    state.context.glossary = parse_csv_items(&glossary);
+                    match save_context(&state.context_path, &state.context) {
+                        Ok(()) => {
+                            state.status = "Saved meeting context.".to_string();
+                        }
+                        Err(e) => {
+                            state.status = format!("Failed to save context: {e}");
+                        }
+                    }
+                }
+                Action::ExecuteConsolidate => {
+                    let removed = consolidate_outputs(&state.pending_consolidate_files);
+                    state.pending_consolidate_files.clear();
+                    state.status = format!("Consolidated: removed {removed} temporary file(s).");
+                }
+                Action::StartRefineSection {
+                    section,
+                    instruction,
+                } => {
+                    state.busy = true;
+                    state.status = format!("Refining section '{section}' with {}...", state.llm_model);
+                    let tx_clone = tx.clone();
+                    let cb = Python::with_gil(|py| on_refine_section.clone_ref(py));
+                    let current_ata = state.current_ata.clone();
+                    thread::spawn(move || {
+                        let res = Python::with_gil(|py| {
+                            cb.call1(py, (current_ata, section.clone(), instruction))
+                                .and_then(|obj| obj.extract::<String>(py))
+                        });
+                        match res {
+                            Ok(proposed_ata) => {
+                                let _ = tx_clone.send(WorkerMessage::Proposal {
+                                    proposed_ata,
+                                    description: format!("Refine section '{section}'"),
+                                });
+                            }
+                            Err(e) => {
+                                let _ = tx_clone.send(WorkerMessage::Error(e.to_string()));
+                            }
+                        }
+                    });
+                }
+                Action::StartRegenerate => {
+                    state.busy = true;
+                    state.status = format!("Re-generating full document with {}...", state.llm_model);
+                    let tx_clone = tx.clone();
+                    let cb = Python::with_gil(|py| on_regenerate.clone_ref(py));
+                    thread::spawn(move || {
+                        let res = Python::with_gil(|py| {
+                            cb.call0(py).and_then(|obj| obj.extract::<String>(py))
+                        });
+                        match res {
+                            Ok(proposed_ata) => {
+                                let _ = tx_clone.send(WorkerMessage::Proposal {
+                                    proposed_ata,
+                                    description: "Full re-generation".to_string(),
+                                });
+                            }
+                            Err(e) => {
+                                let _ = tx_clone.send(WorkerMessage::Error(e.to_string()));
+                            }
+                        }
+                    });
+                }
+                Action::RunSrtSearch { query } => {
+                    let results = if let Some(ref srt_path) = state.srt_path {
+                        srt::search_srt_file(
+                            &srt_path.to_string_lossy(),
+                            &query,
+                            1,
+                            6,
+                        )
+                        .into_iter()
+                        .map(|(s, e, text, _)| format!("[{s} -> {e}] {text}"))
+                        .collect::<Vec<_>>()
+                    } else {
+                        Vec::new()
+                    };
+                    if let Modal::SearchSrt(ref mut st) = state.modal {
+                        st.results = results;
+                    }
+                }
+                Action::AcceptProposal {
+                    proposed_ata,
+                    description,
+                } => {
+                    let prev_ata = state.current_ata.clone();
+                    match fs::write(&state.summary_path, &proposed_ata) {
+                        Ok(()) => {
+                            state.undo_stack.push(UndoSnapshot {
+                                ata_text: prev_ata,
+                                srt_text: None,
+                                context_data: None,
+                                description: description.clone(),
+                            });
+                            state.current_ata = proposed_ata;
+                            state.status = format!("Saved: {description}.");
+                        }
+                        Err(e) => {
+                            state.status = format!("Failed to save summary: {e}");
+                        }
+                    }
+                }
+                Action::PerformUndo => {
+                    if let Some(snap) = state.undo_stack.pop() {
+                        let _ = fs::write(&state.summary_path, &snap.ata_text);
+                        if let (Some(srt_path), Some(srt_text)) =
+                            (&state.srt_path, snap.srt_text.as_ref())
+                        {
+                            let _ = fs::write(srt_path, srt_text);
+                        }
+                        if let Some(ctx) = snap.context_data {
+                            let _ = save_context(&state.context_path, &ctx);
+                            state.context = ctx;
+                        }
+                        state.current_ata = snap.ata_text;
+                        state.status = format!("Undone: {}.", snap.description);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
+    .map_err(PyRuntimeError::new_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::io::MeetingContextJson;
+    use super::render;
+    use super::state::{Action, AppState, Modal};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use std::path::PathBuf;
+
+    fn sample_state() -> AppState {
+        AppState::new(
+            PathBuf::from("/tmp/meeting_ata.md"),
+            None,
+            PathBuf::from("/tmp/meeting_context.json"),
+            "gemma4:e2b".to_string(),
+            false,
+            true,
+            "## Contexto\n* Reunião de arquitetura.\n\n## Decisões\n* Migrar TUI para Rust.\n"
+                .to_string(),
+            MeetingContextJson::default(),
+        )
+    }
+
+    #[test]
+    fn vim_scroll_and_modals_work_headlessly() {
+        let mut st = sample_state();
+        assert_eq!(st.ata_scroll, 0);
+
+        st.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE), 24);
+        assert_eq!(st.ata_scroll, 1);
+
+        st.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE), 24);
+        assert_eq!(st.ata_scroll, 0);
+
+        // Open FixTerm modal, type wrong/right, press Enter -> ApplyFixTerm
+        st.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE), 24);
+        assert!(matches!(st.modal, Modal::FixTerm(_)));
+        st.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE), 24);
+        st.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), 24);
+        st.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE), 24);
+        let act = st.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 24);
+        assert_eq!(
+            act,
+            Action::ApplyFixTerm {
+                wrong: "a".to_string(),
+                right: "b".to_string(),
+                match_case: false,
+                whole_word: true,
+                use_regex: false,
+            }
+        );
+
+        // Busy blocks quit
+        st.busy = true;
+        assert_eq!(
+            st.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE), 24),
+            Action::None
+        );
+        st.busy = false;
+        assert_eq!(
+            st.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE), 24),
+            Action::Quit
+        );
+    }
+
+    #[test]
+    fn ratatui_renders_main_screen_and_diff_modal() {
+        let mut st = sample_state();
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| render::draw(f, &st)).unwrap();
+
+        st.open_proposal_diff(
+            "## Contexto\n* Reunião atualizada.\n".to_string(),
+            "Refine Contexto".to_string(),
+        );
+        assert!(matches!(st.modal, Modal::Diff(_)));
+        terminal.draw(|f| render::draw(f, &st)).unwrap();
+    }
+
+    #[test]
+    fn diff_highlights_only_changed_words_inline() {
+        use ratatui::style::Color;
+        let diff = "--- ata.md (current)\n+++ ata.md (proposed)\n@@ -1 +1 @@\n-* JSON and JavaScript lose precision.\n+* JSON and Gabrigas lose precision.\n";
+        let lines = render::build_highlighted_diff_lines(diff);
+        let del_line = &lines[3];
+        let ins_line = &lines[4];
+
+        assert!(
+            del_line
+                .spans
+                .iter()
+                .any(|s| s.content == "JavaScript" && s.style.bg == Some(Color::Red))
+        );
+        assert!(
+            ins_line
+                .spans
+                .iter()
+                .any(|s| s.content == "Gabrigas" && s.style.bg == Some(Color::Green))
+        );
+        assert!(
+            del_line
+                .spans
+                .iter()
+                .any(|s| s.content.contains("JSON") && s.style.bg.is_none())
+        );
+    }
+}

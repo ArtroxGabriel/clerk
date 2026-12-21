@@ -1,5 +1,6 @@
 mod srt;
 mod text;
+mod tui;
 
 use pyo3::prelude::*;
 
@@ -16,5 +17,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(text::split_transcript_smart, m)?)?;
     m.add_function(wrap_pyfunction!(text::normalize_markdown_bullets, m)?)?;
     m.add_function(wrap_pyfunction!(text::parse_summary_sections, m)?)?;
+    m.add_function(wrap_pyfunction!(tui::run_tui, m)?)?;
     Ok(())
 }

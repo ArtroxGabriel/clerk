@@ -8,10 +8,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from clerk import _core
+
 from .backends import DEFAULT_LLM_MODEL, LLMBackend, get_backend
 from .context import (
     MeetingContext,
+    apply_term_replacement,
     load_meeting_context,
+    preview_term_replacement,
     resolve_context_path,
     save_meeting_context,
 )
@@ -269,7 +273,7 @@ def run_interactive_session(
     backend: LLMBackend | None = None,
     initial_context: MeetingContext | None = None,
 ) -> None:
-    """Launches the full-screen Textual TUI for interactive Ata refinement."""
+    """Launches the native Rust (ratatui) full-screen TUI for interactive Ata refinement."""
     if not summary_path.exists():
         raise FileNotFoundError(f"Summary file does not exist: {summary_path}")
 
@@ -281,21 +285,95 @@ def run_interactive_session(
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise RuntimeError("Interactive TUI requires an interactive terminal (TTY).")
 
-    from .tui import ClerkRefineApp
-
     active_backend = backend or get_backend("ollama", model_name=llm_model)
-    app = ClerkRefineApp(
-        summary_path=summary_path,
-        srt_path=srt_path,
-        context=context,
-        context_path=context_path,
-        llm_model=llm_model,
-        language=language,
-        is_video=is_video,
-        is_gpu=is_gpu,
-        backend=active_backend,
-    )
+
+    def _on_refine_section(current_ata: str, section_name: str, instruction: str) -> str:
+        latest_ctx = load_meeting_context(context_path)
+        result = refine_single_section(
+            section_name=section_name,
+            instruction=instruction,
+            current_ata=current_ata,
+            srt_path=srt_path,
+            context=latest_ctx,
+            backend=active_backend,
+            language=language,
+            is_video=is_video,
+            is_gpu=is_gpu,
+            llm_model=llm_model,
+        )
+        return result.updated_ata
+
+    def _on_regenerate() -> str:
+        if srt_path is None or not srt_path.exists():
+            raise FileNotFoundError("Companion .srt file is required for full re-generation.")
+        latest_ctx = load_meeting_context(context_path)
+        return regenerate_ata_with_context(
+            srt_path=srt_path,
+            context=latest_ctx,
+            llm_model=llm_model,
+            language=language,
+            is_video=is_video,
+            is_gpu=is_gpu,
+            backend=active_backend,
+        )
+
+    def _on_preview_replace(
+        wrong: str,
+        right: str,
+        ata_text: str,
+        srt_text: str | None,
+        case_sensitive: bool,
+        whole_word: bool,
+        use_regex: bool,
+    ) -> tuple[int, int, list[str], str | None]:
+        try:
+            preview = preview_term_replacement(
+                wrong=wrong,
+                right=right,
+                ata_text=ata_text,
+                srt_text=srt_text,
+                case_sensitive=case_sensitive,
+                whole_word=whole_word,
+                use_regex=use_regex,
+            )
+            return preview.ata_matches, preview.srt_matches, list(preview.sample_lines), None
+        except re.error as exc:
+            return 0, 0, [], str(exc)
+
+    def _on_apply_replace(
+        wrong: str,
+        right: str,
+        case_sensitive: bool,
+        whole_word: bool,
+        use_regex: bool,
+    ) -> tuple[int, int, bool, str]:
+        latest_ctx = load_meeting_context(context_path)
+        res = apply_term_replacement(
+            wrong,
+            right,
+            summary_path=summary_path,
+            srt_path=srt_path,
+            context=latest_ctx,
+            context_path=context_path,
+            case_sensitive=case_sensitive,
+            whole_word=whole_word,
+            use_regex=use_regex,
+        )
+        updated_ata = summary_path.read_text(encoding="utf-8")
+        return res.ata_matches, res.srt_matches, res.backup_path is not None, updated_ata
+
     try:
-        app.run()
+        _core.run_tui(
+            str(summary_path),
+            str(srt_path) if srt_path is not None else None,
+            str(context_path),
+            llm_model,
+            is_video,
+            is_gpu,
+            _on_refine_section,
+            _on_regenerate,
+            _on_preview_replace,
+            _on_apply_replace,
+        )
     finally:
         active_backend.cleanup()

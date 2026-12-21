@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -188,11 +188,10 @@ def test_run_interactive_session_requires_file_and_tty(tmp_path: Path) -> None:
         run_interactive_session(ata, None)
 
     backend = FakeBackend([])
-    mock_app = MagicMock()
     with (
         patch("clerk.interactive.sys.stdin.isatty", return_value=True),
         patch("clerk.interactive.sys.stdout.isatty", return_value=True),
-        patch("clerk.tui.ClerkRefineApp", return_value=mock_app),
+        patch("clerk.interactive._core.run_tui") as mock_run_tui,
     ):
         run_interactive_session(
             ata,
@@ -200,7 +199,7 @@ def test_run_interactive_session_requires_file_and_tty(tmp_path: Path) -> None:
             backend=backend,
             initial_context=MeetingContext(glossary=["SERPRO"]),
         )
-    mock_app.run.assert_called_once()
+    mock_run_tui.assert_called_once()
     assert backend.cleaned_up is True
     assert (tmp_path / "call_context.json").exists()
 
