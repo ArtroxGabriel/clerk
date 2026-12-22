@@ -11,6 +11,7 @@ import httpx
 
 from .backends.ollama import resolve_ollama_base_url
 from .config import ResolvedConfig, is_gpu_available
+from .gpu_vram import WhisperBatchEstimate, estimate_whisper_batch_size, query_gpu_memory
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,9 @@ class HealthCheckReport:
     """Aggregated result of Step 0 preflight checks."""
 
     items: tuple[HealthCheckItem, ...]
+    recommended_whisper_batch_size: int | None = None
+    batch_size_exceeds_vram: bool = False
+    gpu_vram_estimate: WhisperBatchEstimate | None = None
 
     @property
     def ok(self) -> bool:
@@ -74,18 +78,92 @@ def _check_output_dir_writable(output_dir: Path) -> HealthCheckItem:
         )
 
 
-def _check_cuda_device(whisper_model: str, compute_type: str) -> HealthCheckItem:
-    if is_gpu_available():
-        return HealthCheckItem(
+def _check_cuda_device(
+    whisper_model: str,
+    compute_type: str,
+    whisper_batch_size: int = 4,
+    whisper_batch_size_explicit: bool = False,
+    whisper_device: str = "cuda",
+) -> tuple[HealthCheckItem, WhisperBatchEstimate | None, int | None, bool]:
+    if not is_gpu_available():
+        item = HealthCheckItem(
+            name="Whisper GPU (CUDA)",
+            ok=False,
+            detail="CUDA/GPU was requested but no CUDA device is available. Try --preset cpu.",
+        )
+        return item, None, None, False
+
+    gpu = query_gpu_memory(whisper_device)
+    if gpu is None:
+        item = HealthCheckItem(
             name="Whisper GPU (CUDA)",
             ok=True,
-            detail=f"CUDA available ({whisper_model}, {compute_type})",
+            detail=f"CUDA available ({whisper_model}, {compute_type}; VRAM unavailable, using batch_size={whisper_batch_size})",
         )
-    return HealthCheckItem(
+        return item, None, None, False
+
+    est = estimate_whisper_batch_size(gpu, whisper_model, compute_type)
+    free_gb = f"{gpu.free_mb / 1024:.1f}"
+    total_gb = f"{gpu.total_mb / 1024:.1f}"
+
+    if not whisper_batch_size_explicit:
+        if not est.fits_min_batch:
+            item = HealthCheckItem(
+                name="Whisper GPU (CUDA)",
+                ok=True,
+                warning=True,
+                detail=(
+                    f"{gpu.name} ({free_gb}/{total_gb} GB free) — tight VRAM for {whisper_model} ({compute_type}); "
+                    "auto batch_size=1 (consider int8_float16 or a smaller model)"
+                ),
+            )
+            return item, est, 1, False
+        est_gb = f"{est.estimated_vram_mb(est.recommended_batch_size) / 1024:.1f}"
+        item = HealthCheckItem(
+            name="Whisper GPU (CUDA)",
+            ok=True,
+            detail=(
+                f"{gpu.name} ({free_gb}/{total_gb} GB free) — auto batch_size={est.recommended_batch_size} "
+                f"for {whisper_model} ({compute_type}, est. {est_gb} GB)"
+            ),
+        )
+        return item, est, est.recommended_batch_size, False
+
+    req_gb = f"{est.estimated_vram_mb(whisper_batch_size) / 1024:.1f}"
+    if whisper_batch_size > est.recommended_batch_size:
+        item = HealthCheckItem(
+            name="Whisper GPU (CUDA)",
+            ok=True,
+            warning=True,
+            detail=(
+                f"{gpu.name} ({free_gb}/{total_gb} GB free) — requested batch_size={whisper_batch_size} "
+                f"(est. {req_gb} GB) exceeds safe VRAM for {whisper_model} ({compute_type}); "
+                f"recommended <= {est.recommended_batch_size}"
+            ),
+        )
+        return item, est, est.recommended_batch_size, True
+
+    if not est.fits_min_batch:
+        item = HealthCheckItem(
+            name="Whisper GPU (CUDA)",
+            ok=True,
+            warning=True,
+            detail=(
+                f"{gpu.name} ({free_gb}/{total_gb} GB free) — tight VRAM even for batch_size=1 "
+                f"with {whisper_model} ({compute_type}); consider int8_float16 or a smaller model"
+            ),
+        )
+        return item, est, 1, False
+
+    item = HealthCheckItem(
         name="Whisper GPU (CUDA)",
-        ok=False,
-        detail="CUDA/GPU was requested but no CUDA device is available. Try --preset cpu.",
+        ok=True,
+        detail=(
+            f"{gpu.name} ({free_gb}/{total_gb} GB free) — batch_size={whisper_batch_size} fits "
+            f"for {whisper_model} ({compute_type}, est. {req_gb} GB; max safe {est.recommended_batch_size})"
+        ),
     )
+    return item, est, est.recommended_batch_size, False
 
 
 def _model_matches(requested: str, installed_names: set[str]) -> bool:
@@ -187,8 +265,20 @@ def run_healthcheck(
     if not cfg.interactive_only:
         checks.append(_check_output_dir_writable(cfg.output_dir))
 
-    if needs_audio_pipeline and cfg.whisper_device.lower() in ("cuda", "gpu"):
-        checks.append(_check_cuda_device(cfg.whisper_model, cfg.whisper_compute_type))
+    recommended_batch: int | None = None
+    exceeds_vram = False
+    vram_estimate: WhisperBatchEstimate | None = None
+
+    device_lower = cfg.whisper_device.lower()
+    if needs_audio_pipeline and (device_lower in ("cuda", "gpu") or device_lower.startswith("cuda:")):
+        cuda_item, vram_estimate, recommended_batch, exceeds_vram = _check_cuda_device(
+            cfg.whisper_model,
+            cfg.whisper_compute_type,
+            whisper_batch_size=cfg.whisper_batch_size,
+            whisper_batch_size_explicit=cfg.whisper_batch_size_explicit,
+            whisper_device=cfg.whisper_device,
+        )
+        checks.append(cuda_item)
 
     if needs_llm:
         checks.append(_check_ollama(cfg.llm_model, base_url=ollama_base_url))
@@ -196,4 +286,9 @@ def run_healthcheck(
     if cfg.interactive or cfg.interactive_only:
         checks.append(_check_srt_search_engine())
 
-    return HealthCheckReport(items=tuple(checks))
+    return HealthCheckReport(
+        items=tuple(checks),
+        recommended_whisper_batch_size=recommended_batch,
+        batch_size_exceeds_vram=exceeds_vram,
+        gpu_vram_estimate=vram_estimate,
+    )

@@ -17,6 +17,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_BATCH_SIZE = 2
 
 
+def _is_cuda_oom_error(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return (
+        "out of memory" in msg
+        or "cublas_status_alloc_failed" in msg
+        or "cuda error: out of memory" in msg
+    )
+
+
 def _resolve_download_root() -> str | None:
     cache_env = os.environ.get("HF_HOME") or os.environ.get("HUGGINGFACE_HUB_CACHE")
     target_dir = Path(cache_env) if cache_env else (Path.home() / ".cache" / "huggingface" / "hub")
@@ -151,50 +160,70 @@ def transcribe_file(
 
     whisper_language = None if (language and language.lower() == "auto") else language
     clean_hotwords = hotwords.strip() if hotwords and hotwords.strip() else None
+    is_cuda_device = device.lower() in ("cuda", "gpu") or device.lower().startswith("cuda")
+    current_batch = batch_size
     try:
-        if clean_hotwords:
-            segments, info = batched_model.transcribe(
-                str(audio_path),
-                language=whisper_language,
-                vad_filter=True,
-                word_timestamps=False,
-                batch_size=batch_size,
-                log_progress=False,
-                hotwords=clean_hotwords,
-            )
-        else:
-            segments, info = batched_model.transcribe(
-                str(audio_path),
-                language=whisper_language,
-                vad_filter=True,
-                word_timestamps=False,
-                batch_size=batch_size,
-                log_progress=False,
-            )
-
         from .ui import create_transcription_progress
 
-        try:
-            duration_val = float(info.duration_after_vad) if getattr(info, "duration_after_vad", None) is not None else 0.0
-        except (TypeError, ValueError):
-            duration_val = 0.0
-        if duration_val <= 0.0:
+        while True:
+            segments_list: list = []
             try:
-                duration_val = float(info.duration) if getattr(info, "duration", None) is not None else 1.0
-            except (TypeError, ValueError):
-                duration_val = 1.0
-        total_duration = max(duration_val, 1.0)
+                if clean_hotwords:
+                    segments, info = batched_model.transcribe(
+                        str(audio_path),
+                        language=whisper_language,
+                        vad_filter=True,
+                        word_timestamps=False,
+                        batch_size=current_batch,
+                        log_progress=False,
+                        hotwords=clean_hotwords,
+                    )
+                else:
+                    segments, info = batched_model.transcribe(
+                        str(audio_path),
+                        language=whisper_language,
+                        vad_filter=True,
+                        word_timestamps=False,
+                        batch_size=current_batch,
+                        log_progress=False,
+                    )
 
-        segments_list: list = []
-        with create_transcription_progress() as progress:
-            task_id = progress.add_task("transcribing", total=total_duration, model=model_name)
-            for segment in segments:
-                segments_list.append(segment)
                 try:
-                    seg_end = float(segment.end)
-                except (TypeError, ValueError, AttributeError):
-                    seg_end = 0.0
-                progress.update(task_id, completed=min(seg_end, total_duration))
+                    duration_val = (
+                        float(info.duration_after_vad) if getattr(info, "duration_after_vad", None) is not None else 0.0
+                    )
+                except (TypeError, ValueError):
+                    duration_val = 0.0
+                if duration_val <= 0.0:
+                    try:
+                        duration_val = float(info.duration) if getattr(info, "duration", None) is not None else 1.0
+                    except (TypeError, ValueError):
+                        duration_val = 1.0
+                total_duration = max(duration_val, 1.0)
+
+                with create_transcription_progress() as progress:
+                    task_id = progress.add_task("transcribing", total=total_duration, model=model_name)
+                    for segment in segments:
+                        segments_list.append(segment)
+                        try:
+                            seg_end = float(segment.end)
+                        except (TypeError, ValueError, AttributeError):
+                            seg_end = 0.0
+                        progress.update(task_id, completed=min(seg_end, total_duration))
+                break
+            except Exception as exc:
+                if is_cuda_device and current_batch > 1 and _is_cuda_oom_error(exc):
+                    next_batch = max(1, current_batch // 2)
+                    logger.warning(
+                        "CUDA out of memory with batch_size=%d; retrying with batch_size=%d (%s)",
+                        current_batch,
+                        next_batch,
+                        exc,
+                    )
+                    current_batch = next_batch
+                    gc.collect()
+                    continue
+                raise
 
         plain_text, srt_text = segments_to_srt(segments_list)
 

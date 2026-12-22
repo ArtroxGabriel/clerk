@@ -89,6 +89,7 @@ class ResolvedConfig:
     meeting_context: MeetingContext | None = None
     skip_healthcheck: bool = False
     consolidate: bool = False
+    whisper_batch_size_explicit: bool = False
 
 
 def is_gpu_available() -> bool:
@@ -335,4 +336,5 @@ def resolve_cli_config(
         meeting_context=resolved_meeting_context,
         skip_healthcheck=skip_healthcheck,
         consolidate=consolidate,
+        whisper_batch_size_explicit=(whisper_batch_size is not None),
     )

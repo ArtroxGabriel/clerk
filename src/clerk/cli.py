@@ -4,6 +4,7 @@ import logging
 import shutil
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import typer
@@ -30,6 +31,7 @@ from .pipeline import run_pipeline
 from .ui import (
     format_time_hhmmssmm,
     get_console,
+    prompt_batch_size_clamp,
     prompt_recovery_menu,
     render_config_panel,
     render_healthcheck_report,
@@ -291,7 +293,7 @@ def main(
     whisper_batch_size: int | None = typer.Option(
         None,
         "--whisper-batch-size",
-        help="Batch size for faster-whisper transcription (Default: 2 on CPU, 4 on GPU).",
+        help="Batch size for faster-whisper transcription (Default: 2 on CPU; auto-sized from free GPU VRAM on CUDA, fallback 4).",
     ),
     llm_model: str | None = typer.Option(None, "--llm-model"),
     language: str = typer.Option(
@@ -431,6 +433,33 @@ def main(
         )
         if not health_report.ok:
             raise typer.Exit(code=EXIT_ERROR)
+
+        if not cfg.whisper_batch_size_explicit and health_report.recommended_whisper_batch_size is not None:
+            cfg = replace(cfg, whisper_batch_size=health_report.recommended_whisper_batch_size)
+            est = health_report.gpu_vram_estimate
+            if est is not None and not health_report.has_warnings and not cfg.verbose:
+                get_console().print(
+                    f"[dim]  ↳ GPU auto batch_size={cfg.whisper_batch_size} "
+                    f"({est.gpu.name}, {est.gpu.free_mb / 1024:.1f}/{est.gpu.total_mb / 1024:.1f} GB free)[/dim]"
+                )
+        elif (
+            cfg.whisper_batch_size_explicit
+            and health_report.batch_size_exceeds_vram
+            and health_report.recommended_whisper_batch_size is not None
+        ):
+            est = health_report.gpu_vram_estimate
+            chosen = prompt_batch_size_clamp(
+                requested_batch_size=cfg.whisper_batch_size,
+                recommended_batch_size=health_report.recommended_whisper_batch_size,
+                gpu_name=est.gpu.name if est is not None else "CUDA GPU",
+                free_mb=est.gpu.free_mb if est is not None else 0,
+                estimated_mb=est.estimated_vram_mb(cfg.whisper_batch_size) if est is not None else 0,
+            )
+            if chosen is None:
+                raise typer.Exit(code=EXIT_INTERRUPTED)
+            if chosen != cfg.whisper_batch_size:
+                cfg = replace(cfg, whisper_batch_size=chosen)
+                get_console().print(f"[green]✓[/green] Adjusted whisper_batch_size to [bold]{chosen}[/bold]")
 
     is_gpu_mode = cfg.selected_preset in GPU_PRESETS or cfg.whisper_device.lower() in ("cuda", "gpu")
     temp_file: Path | None = None

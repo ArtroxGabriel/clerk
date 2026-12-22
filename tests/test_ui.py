@@ -403,3 +403,37 @@ def test_step_spinner_yields_status_updater() -> None:
     with step_spinner("Initial status...", console=test_console) as update_status:
         assert callable(update_status)
         update_status("Updated step 1/3...")
+
+
+def test_prompt_batch_size_clamp_modes() -> None:
+    from clerk.ui import prompt_batch_size_clamp
+
+    buf = io.StringIO()
+    test_console = Console(file=buf, force_terminal=True, width=100)
+    assert (
+        prompt_batch_size_clamp(
+            requested_batch_size=12,
+            recommended_batch_size=6,
+            gpu_name="RTX 3060",
+            free_mb=6000,
+            estimated_mb=4200,
+            is_interactive=False,
+            console=test_console,
+        )
+        == 12
+    )
+    assert "Non-interactive mode" in buf.getvalue()
+
+    with patch("questionary.select") as mock_select:
+        mock_select.return_value.ask.return_value = "clamp"
+        assert (
+            prompt_batch_size_clamp(12, 6, "RTX 3060", 6000, 4200, is_interactive=True, console=test_console) == 6
+        )
+        mock_select.return_value.ask.return_value = "proceed"
+        assert (
+            prompt_batch_size_clamp(12, 6, "RTX 3060", 6000, 4200, is_interactive=True, console=test_console) == 12
+        )
+        mock_select.return_value.ask.return_value = "abort"
+        assert (
+            prompt_batch_size_clamp(12, 6, "RTX 3060", 6000, 4200, is_interactive=True, console=test_console) is None
+        )

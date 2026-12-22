@@ -323,3 +323,53 @@ def test_transcribe_passes_hotwords_when_provided(tmp_path: Path) -> None:
         transcribe_file(audio_path, device="cpu", hotwords="SERPRO, LGPD")
 
     assert mock_batched.transcribe.call_args.kwargs.get("hotwords") == "SERPRO, LGPD"
+
+
+def test_transcribe_cuda_oom_halves_batch_size_and_succeeds(tmp_path: Path) -> None:
+    audio_path = tmp_path / "audio.wav"
+    audio_path.write_text("audio")
+    mock_segment = MagicMock(start=0.0, end=1.0, text="ok")
+    mock_info = MagicMock(language="pt", language_probability=1.0, duration=1.0, duration_after_vad=1.0)
+    mock_model = MagicMock()
+    mock_batched = MagicMock()
+    mock_batched.transcribe.side_effect = [
+        RuntimeError("CUDA error: out of memory"),
+        ([mock_segment], mock_info),
+    ]
+
+    with (
+        patch("clerk.transcribe.WhisperModel", return_value=mock_model),
+        patch("clerk.transcribe.BatchedInferencePipeline", return_value=mock_batched),
+        patch("clerk.transcribe.preload_cuda_libraries"),
+    ):
+        plain, _, _ = transcribe_file(audio_path, device="cuda", batch_size=8)
+
+    assert plain == "ok"
+    assert [c.kwargs["batch_size"] for c in mock_batched.transcribe.call_args_list] == [8, 4]
+
+
+def test_transcribe_cuda_oom_at_batch_1_and_non_oom_raise(tmp_path: Path) -> None:
+    audio_path = tmp_path / "audio.wav"
+    audio_path.write_text("audio")
+    mock_model = MagicMock()
+    mock_batched = MagicMock()
+
+    mock_batched.transcribe.side_effect = RuntimeError("CUDA error: out of memory")
+    with (
+        patch("clerk.transcribe.WhisperModel", return_value=mock_model),
+        patch("clerk.transcribe.BatchedInferencePipeline", return_value=mock_batched),
+        patch("clerk.transcribe.preload_cuda_libraries"),
+        pytest.raises(RuntimeError, match="out of memory"),
+    ):
+        transcribe_file(audio_path, device="cuda", batch_size=1)
+
+    mock_batched.transcribe.reset_mock()
+    mock_batched.transcribe.side_effect = RuntimeError("some other error")
+    with (
+        patch("clerk.transcribe.WhisperModel", return_value=mock_model),
+        patch("clerk.transcribe.BatchedInferencePipeline", return_value=mock_batched),
+        patch("clerk.transcribe.preload_cuda_libraries"),
+        pytest.raises(RuntimeError, match="some other error"),
+    ):
+        transcribe_file(audio_path, device="cuda", batch_size=8)
+    assert mock_batched.transcribe.call_count == 1

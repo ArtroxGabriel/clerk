@@ -829,3 +829,74 @@ def test_cli_youtube_missing_subtitles_warns_whisper_fallback(tmp_path: Path) ->
     clean_out = _clean_output(result.output)
     assert clean_out.count("No YouTube subtitles available") == 1
     assert "faster-whisper" in clean_out
+
+
+def test_cli_gpu_auto_sizes_whisper_batch_size_from_healthcheck(tmp_path: Path) -> None:
+    from clerk.gpu_vram import GpuMemoryInfo, estimate_whisper_batch_size
+
+    audio = tmp_path / "meeting.mp3"
+    audio.write_bytes(b"audio")
+    gpu = GpuMemoryInfo(name="RTX 3060", free_mb=10000, total_mb=12288)
+    est = estimate_whisper_batch_size(gpu, "large-v3-turbo", "float16")
+    report = HealthCheckReport(
+        items=(HealthCheckItem("Whisper GPU (CUDA)", True, "auto ok"),),
+        recommended_whisper_batch_size=12,
+        gpu_vram_estimate=est,
+    )
+
+    with (
+        patch("clerk.cli.is_gpu_available", return_value=True),
+        patch("clerk.cli.run_healthcheck", return_value=report),
+        patch("clerk.cli.run_pipeline", return_value=(None, None, {})) as mock_run,
+    ):
+        result = runner.invoke(app, [str(audio), "--gpu", "--output-dir", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.kwargs["whisper_batch_size"] == 12
+    assert "GPU auto batch_size=12" in _clean_output(result.output)
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected_code", "expected_batch"),
+    [
+        (8, 0, 8),
+        (16, 0, 16),
+        (None, 130, None),
+    ],
+)
+def test_cli_gpu_explicit_batch_exceeding_vram_prompts_clamp(
+    tmp_path: Path,
+    choice: int | None,
+    expected_code: int,
+    expected_batch: int | None,
+) -> None:
+    from clerk.gpu_vram import GpuMemoryInfo, estimate_whisper_batch_size
+
+    audio = tmp_path / "meeting.mp3"
+    audio.write_bytes(b"audio")
+    gpu = GpuMemoryInfo(name="RTX 3060", free_mb=6000, total_mb=12288)
+    est = estimate_whisper_batch_size(gpu, "large-v3-turbo", "float16")
+    report = HealthCheckReport(
+        items=(HealthCheckItem("Whisper GPU (CUDA)", True, "exceeds VRAM", warning=True),),
+        recommended_whisper_batch_size=8,
+        batch_size_exceeds_vram=True,
+        gpu_vram_estimate=est,
+    )
+
+    with (
+        patch("clerk.cli.is_gpu_available", return_value=True),
+        patch("clerk.cli.run_healthcheck", return_value=report),
+        patch("clerk.cli.prompt_batch_size_clamp", return_value=choice) as mock_prompt,
+        patch("clerk.cli.run_pipeline", return_value=(None, None, {})) as mock_run,
+    ):
+        result = runner.invoke(
+            app,
+            [str(audio), "--gpu", "--whisper-batch-size", "16", "--output-dir", str(tmp_path)],
+        )
+
+    assert result.exit_code == expected_code
+    mock_prompt.assert_called_once()
+    if expected_batch is None:
+        mock_run.assert_not_called()
+    else:
+        assert mock_run.call_args.kwargs["whisper_batch_size"] == expected_batch

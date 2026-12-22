@@ -452,3 +452,54 @@ def render_healthcheck_report(
             padding=(0, 1),
         )
     )
+
+
+def prompt_batch_size_clamp(
+    requested_batch_size: int,
+    recommended_batch_size: int,
+    gpu_name: str,
+    free_mb: int,
+    estimated_mb: int,
+    is_interactive: bool | None = None,
+    console: Console | None = None,
+) -> int | None:
+    """Ask user whether to auto-clamp an oversized Whisper batch size, proceed anyway, or abort."""
+    out = console or get_console()
+    interactive = is_interactive if is_interactive is not None else sys.stdin.isatty()
+    free_gb = free_mb / 1024
+    est_gb = estimated_mb / 1024
+
+    if not interactive:
+        out.print(
+            f"[bold yellow]⚠[/bold yellow] Non-interactive mode: proceeding with requested "
+            f"batch_size={requested_batch_size} (~{est_gb:.1f} GB est. on {gpu_name}, {free_gb:.1f} GB free; "
+            f"recommended <= {recommended_batch_size})."
+        )
+        return requested_batch_size
+
+    import questionary
+
+    choices = [
+        questionary.Choice(
+            f"Auto-clamp to recommended batch_size={recommended_batch_size} (Recommended)",
+            value="clamp",
+        ),
+        questionary.Choice(
+            f"Proceed anyway with requested batch_size={requested_batch_size} (~{est_gb:.1f} GB)",
+            value="proceed",
+        ),
+        questionary.Choice("Abort", value="abort"),
+    ]
+    selected = questionary.select(
+        (
+            f"Requested --whisper-batch-size={requested_batch_size} (~{est_gb:.1f} GB est.) exceeds safe VRAM "
+            f"on {gpu_name} ({free_gb:.1f} GB free). Choose how to continue:"
+        ),
+        choices=choices,
+    ).ask()
+
+    if selected == "clamp":
+        return recommended_batch_size
+    if selected == "proceed":
+        return requested_batch_size
+    return None

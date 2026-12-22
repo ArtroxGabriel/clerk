@@ -248,3 +248,89 @@ def test_healthcheck_ollama_catches_invalid_url_and_proxy_errors(tmp_path: Path)
     assert report2.ok is False
     ollama_item2 = next(i for i in report2.items if i.name == "Ollama Server")
     assert "bad url" in ollama_item2.detail
+
+
+def test_healthcheck_cuda_auto_sizes_batch_from_free_vram(tmp_path: Path) -> None:
+    from clerk.gpu_vram import GpuMemoryInfo
+
+    cfg = _make_cfg(
+        tmp_path,
+        whisper_device="cuda",
+        whisper_compute_type="float16",
+        whisper_batch_size=4,
+        whisper_batch_size_explicit=False,
+        transcribe_only=True,
+    )
+    gpu = GpuMemoryInfo(name="RTX 3060", free_mb=10000, total_mb=12288)
+    with (
+        patch("clerk.healthcheck.shutil.which", return_value="/usr/bin/ffmpeg"),
+        patch("clerk.healthcheck.is_gpu_available", return_value=True),
+        patch("clerk.healthcheck.query_gpu_memory", return_value=gpu),
+    ):
+        report = run_healthcheck(cfg)
+
+    assert report.ok is True
+    assert report.has_warnings is False
+    assert report.batch_size_exceeds_vram is False
+    assert report.recommended_whisper_batch_size is not None
+    assert report.recommended_whisper_batch_size > 4
+    cuda_item = next(i for i in report.items if i.name == "Whisper GPU (CUDA)")
+    assert "RTX 3060" in cuda_item.detail
+    assert f"auto batch_size={report.recommended_whisper_batch_size}" in cuda_item.detail
+
+
+def test_healthcheck_cuda_explicit_batch_warns_when_exceeding_vram(tmp_path: Path) -> None:
+    from clerk.gpu_vram import GpuMemoryInfo
+
+    cfg_over = _make_cfg(
+        tmp_path,
+        whisper_device="cuda",
+        whisper_compute_type="float16",
+        whisper_batch_size=24,
+        whisper_batch_size_explicit=True,
+        transcribe_only=True,
+    )
+    cfg_ok = _make_cfg(
+        tmp_path,
+        whisper_device="cuda",
+        whisper_compute_type="float16",
+        whisper_batch_size=2,
+        whisper_batch_size_explicit=True,
+        transcribe_only=True,
+    )
+    gpu = GpuMemoryInfo(name="RTX 3060 Laptop", free_mb=5000, total_mb=6144)
+    with (
+        patch("clerk.healthcheck.shutil.which", return_value="/usr/bin/ffmpeg"),
+        patch("clerk.healthcheck.is_gpu_available", return_value=True),
+        patch("clerk.healthcheck.query_gpu_memory", return_value=gpu),
+    ):
+        report_over = run_healthcheck(cfg_over)
+        report_ok = run_healthcheck(cfg_ok)
+
+    assert report_over.ok is True
+    assert report_over.has_warnings is True
+    assert report_over.batch_size_exceeds_vram is True
+    assert report_ok.ok is True
+    assert report_ok.has_warnings is False
+    assert report_ok.batch_size_exceeds_vram is False
+
+
+def test_healthcheck_cuda_graceful_when_nvidia_smi_unavailable(tmp_path: Path) -> None:
+    cfg = _make_cfg(
+        tmp_path,
+        whisper_device="cuda",
+        whisper_compute_type="float16",
+        whisper_batch_size=4,
+        transcribe_only=True,
+    )
+    with (
+        patch("clerk.healthcheck.shutil.which", return_value="/usr/bin/ffmpeg"),
+        patch("clerk.healthcheck.is_gpu_available", return_value=True),
+        patch("clerk.healthcheck.query_gpu_memory", return_value=None),
+    ):
+        report = run_healthcheck(cfg)
+
+    assert report.ok is True
+    assert report.recommended_whisper_batch_size is None
+    cuda_item = next(i for i in report.items if i.name == "Whisper GPU (CUDA)")
+    assert "VRAM unavailable" in cuda_item.detail
