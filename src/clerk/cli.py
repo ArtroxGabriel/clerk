@@ -140,7 +140,7 @@ def _prepare_input_target(cfg: ResolvedConfig) -> tuple[Path, Path | None, bool]
         return persisted_srt, sub_file, True
 
     if try_subtitles:
-        logger.warning("No YouTube subtitles available for %s; falling back to faster-whisper (%s)", cfg.target, cfg.whisper_model)
+        logger.info("No YouTube subtitles available for %s; falling back to faster-whisper (%s)", cfg.target, cfg.whisper_model)
         get_console().print(
             f"[bold yellow]⚠[/bold yellow] No YouTube subtitles available — downloading audio and falling back to faster-whisper ([cyan]{cfg.whisper_model}[/cyan])"
         )
