@@ -107,3 +107,26 @@ def test_run_interactive_session_regenerate_without_srt_raises(tmp_path: Path) -
         )
 
     mock_backend.cleanup.assert_called_once()
+
+
+def test_run_interactive_session_skips_ollama_unload_when_llm_unused(tmp_path: Path) -> None:
+    from clerk.backends import OllamaBackend
+
+    ata_path = tmp_path / "local_edits_ata.md"
+    ata_path.write_text(SAMPLE_ATA, encoding="utf-8")
+    real_backend = OllamaBackend(model_name="gemma4:e2b")
+
+    with (
+        patch("clerk.interactive.sys.stdin.isatty", return_value=True),
+        patch("clerk.interactive.sys.stdout.isatty", return_value=True),
+        patch("clerk.interactive._core.run_tui"),
+        patch.object(real_backend, "cleanup") as mock_cleanup,
+    ):
+        run_interactive_session(
+            summary_path=ata_path,
+            srt_path=None,
+            llm_model="gemma4:e2b",
+            backend=real_backend,
+        )
+
+    mock_cleanup.assert_not_called()

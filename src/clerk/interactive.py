@@ -10,7 +10,7 @@ from pathlib import Path
 
 from clerk import _core
 
-from .backends import DEFAULT_LLM_MODEL, LLMBackend, get_backend
+from .backends import DEFAULT_LLM_MODEL, LLMBackend, OllamaBackend, get_backend
 from .context import (
     MeetingContext,
     apply_term_replacement,
@@ -28,6 +28,7 @@ from .summarize import (
     parse_summary_sections,
     summarize_transcript,
 )
+from .ui import step_spinner
 
 logger = logging.getLogger(__name__)
 
@@ -286,8 +287,11 @@ def run_interactive_session(
         raise RuntimeError("Interactive TUI requires an interactive terminal (TTY).")
 
     active_backend = backend or get_backend("ollama", model_name=llm_model)
+    llm_used = False
 
     def _on_refine_section(current_ata: str, section_name: str, instruction: str) -> str:
+        nonlocal llm_used
+        llm_used = True
         latest_ctx = load_meeting_context(context_path)
         result = refine_single_section(
             section_name=section_name,
@@ -306,6 +310,8 @@ def run_interactive_session(
     def _on_regenerate() -> str:
         if srt_path is None or not srt_path.exists():
             raise FileNotFoundError("Companion .srt file is required for full re-generation.")
+        nonlocal llm_used
+        llm_used = True
         latest_ctx = load_meeting_context(context_path)
         return regenerate_ata_with_context(
             srt_path=srt_path,
@@ -376,4 +382,8 @@ def run_interactive_session(
             _on_apply_replace,
         )
     finally:
-        active_backend.cleanup()
+        if llm_used:
+            with step_spinner(f"Unloading Ollama model ({llm_model})..."):
+                active_backend.cleanup()
+        elif not isinstance(active_backend, OllamaBackend):
+            active_backend.cleanup()
