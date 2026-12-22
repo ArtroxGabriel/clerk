@@ -1,6 +1,6 @@
 [project]
 name = "clerk"
-version = "3.0.0"
+version = "3.2.0"
 description = "Local pipeline for transcription and meeting bullet points"
 readme = "README.md"
 authors = [{ name = "Gabrigas", email = "artroxgabriel@gmail.com" }]
@@ -39,6 +39,14 @@ build-backend = "maturin"
 python-source = "src"
 module-name = "clerk._core"
 features = ["pyo3/extension-module"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust/**/*.rs" },
+]
 
 [dependency-groups]
 dev = [

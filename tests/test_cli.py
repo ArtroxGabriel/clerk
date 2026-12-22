@@ -287,7 +287,7 @@ def test_cli_gpu_disabled_in_cpu_mode(tmp_path: Path) -> None:
 def test_cli_does_not_warn_container_when_running_cpu_with_enable_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import clerk
 
-    assert clerk.__version__ == "3.0.0"
+    assert clerk.__version__ == "3.2.0"
     input_file = tmp_path / "sample.mp3"
     input_file.write_text("mock audio content")
     monkeypatch.setenv("ENABLE_GPU", "true")
@@ -444,7 +444,7 @@ def test_cli_startup_banner_rendered(tmp_path: Path) -> None:
         result = runner.invoke(app, ["--target", str(input_file)])
         assert result.exit_code == 0
         clean_out = _clean_output(result.output)
-        assert "clerk v3.0.0" in clean_out
+        assert "clerk v3.2.0" in clean_out
 
 
 def test_cli_summary_markdown_preview(tmp_path: Path) -> None:
@@ -826,5 +826,6 @@ def test_cli_youtube_missing_subtitles_warns_whisper_fallback(tmp_path: Path) ->
         result = runner.invoke(app, ["https://youtu.be/v3yiCJl77U8", "--output-dir", str(tmp_path)])
 
     assert result.exit_code == 0
-    assert "No YouTube subtitles available" in _clean_output(result.output)
-    assert "faster-whisper" in _clean_output(result.output)
+    clean_out = _clean_output(result.output)
+    assert clean_out.count("No YouTube subtitles available") == 1
+    assert "faster-whisper" in clean_out

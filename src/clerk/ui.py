@@ -20,6 +20,8 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
+from . import __version__
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
@@ -100,7 +102,7 @@ def render_startup_banner(
 
     banner = Panel(
         content,
-        title="[bold magenta]⚡ clerk[/bold magenta] [dim]v3.0.0[/dim]",
+        title=f"[bold magenta]⚡ clerk[/bold magenta] [dim]v{__version__}[/dim]",
         subtitle="[dim]transcription & summarization pipeline[/dim]",
         border_style="magenta",
         padding=(1, 2),

@@ -52,7 +52,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "clerk-core"
-version = "3.0.0"
+version = "3.2.0"
 dependencies = [
  "crossterm",
  "pyo3",
