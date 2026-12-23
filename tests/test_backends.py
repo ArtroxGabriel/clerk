@@ -141,6 +141,26 @@ def test_ollama_backend_raises_clear_error_when_status_not_200(monkeypatch: pyte
         backend.generate("Meeting transcript")
 
 
+def test_ollama_backend_extracts_json_error_on_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    fake_client = FakeHttpClient([
+        FakeHttpResponse(
+            400,
+            json_data={"error": "the prompt is longer than the context length"},
+            text='{"error":"the prompt is longer than the context length"}',
+        )
+    ])
+    monkeypatch.setattr("httpx.Client", lambda *args, **kwargs: fake_client)
+    backend = OllamaBackend(model_name="test-model", base_url="http://127.0.0.1:11434")
+
+    # Act & Assert
+    with pytest.raises(
+        RuntimeError,
+        match=r"ollama request failed: 400 the prompt is longer than the context length$",
+    ):
+        backend.generate("Very long prompt")
+
+
 def test_ollama_backend_cleanup_unloads_model(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
     fake_client = FakeHttpClient([FakeHttpResponse(200, {})])

@@ -20,7 +20,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use crate::srt;
-use io::{consolidate_outputs, load_context, parse_csv_items, save_context};
+use io::{consolidate_outputs, copy_to_clipboard, load_context, parse_csv_items, save_context};
 use state::{Action, AppState, Modal, UndoSnapshot};
 
 enum WorkerMessage {
@@ -113,11 +113,11 @@ pub fn run_tui(
                         proposed_ata,
                         description,
                     } => {
-                        state.status = format!("Proposal ready ({description}). Review diff.");
+                        state.set_status(format!("Proposal ready ({description}). Review diff."));
                         state.open_proposal_diff(proposed_ata, description);
                     }
                     WorkerMessage::Error(err) => {
-                        state.status = format!("LLM error: {err}");
+                        state.open_error("LLM Error", &err);
                     }
                 }
             }
@@ -222,7 +222,7 @@ pub fn run_tui(
                     match res {
                         Ok((ata_hits, srt_hits, backup_created, updated_ata)) => {
                             if ata_hits == 0 && srt_hits == 0 {
-                                state.status = format!("No occurrences of '{wrong}' found.");
+                                state.set_status(format!("No occurrences of '{wrong}' found."));
                             } else {
                                 state.undo_stack.push(UndoSnapshot {
                                     ata_text: prev_ata,
@@ -237,13 +237,13 @@ pub fn run_tui(
                                 } else {
                                     ""
                                 };
-                                state.status = format!(
+                                state.set_status(format!(
                                     "Replaced '{wrong}' -> '{right}' ({ata_hits} Ata, {srt_hits} SRT){backup_note}."
-                                );
+                                ));
                             }
                         }
                         Err(e) => {
-                            state.status = format!("Replace failed: {e}");
+                            state.open_error("Replace Failed", &e.to_string());
                         }
                     }
                 }
@@ -257,24 +257,23 @@ pub fn run_tui(
                     state.context.glossary = parse_csv_items(&glossary);
                     match save_context(&state.context_path, &state.context) {
                         Ok(()) => {
-                            state.status = "Saved meeting context.".to_string();
+                            state.set_status("Saved meeting context.");
                         }
                         Err(e) => {
-                            state.status = format!("Failed to save context: {e}");
+                            state.open_error("Save Context Failed", &e.to_string());
                         }
                     }
                 }
                 Action::ExecuteConsolidate => {
                     let removed = consolidate_outputs(&state.pending_consolidate_files);
                     state.pending_consolidate_files.clear();
-                    state.status = format!("Consolidated: removed {removed} temporary file(s).");
+                    state.set_status(format!("Consolidated: removed {removed} temporary file(s)."));
                 }
                 Action::StartRefineSection {
                     section,
                     instruction,
                 } => {
-                    state.busy = true;
-                    state.status = format!("Refining section '{section}' with {}...", state.llm_model);
+                    state.set_busy(format!("Refining section '{section}' with {}...", state.llm_model));
                     let tx_clone = tx.clone();
                     let cb = Python::with_gil(|py| on_refine_section.clone_ref(py));
                     let current_ata = state.current_ata.clone();
@@ -297,8 +296,7 @@ pub fn run_tui(
                     });
                 }
                 Action::StartRegenerate => {
-                    state.busy = true;
-                    state.status = format!("Re-generating full document with {}...", state.llm_model);
+                    state.set_busy(format!("Re-generating full document with {}...", state.llm_model));
                     let tx_clone = tx.clone();
                     let cb = Python::with_gil(|py| on_regenerate.clone_ref(py));
                     thread::spawn(move || {
@@ -350,10 +348,10 @@ pub fn run_tui(
                                 description: description.clone(),
                             });
                             state.current_ata = proposed_ata;
-                            state.status = format!("Saved: {description}.");
+                            state.set_status(format!("Saved: {description}."));
                         }
                         Err(e) => {
-                            state.status = format!("Failed to save summary: {e}");
+                            state.open_error("Save Summary Failed", &e.to_string());
                         }
                     }
                 }
@@ -370,7 +368,16 @@ pub fn run_tui(
                             state.context = ctx;
                         }
                         state.current_ata = snap.ata_text;
-                        state.status = format!("Undone: {}.", snap.description);
+                        state.set_status(format!("Undone: {}.", snap.description));
+                    }
+                }
+                Action::CopyToClipboard(text) => {
+                    let notice = match copy_to_clipboard(&text) {
+                        Ok(method) => format!("✓ Copied to clipboard ({method})."),
+                        Err(err) => format!("Copy failed: {err}"),
+                    };
+                    if let Modal::Error(ref mut st) = state.modal {
+                        st.copied_notice = Some(notice);
                     }
                 }
             }
@@ -487,5 +494,65 @@ mod tests {
                 .iter()
                 .any(|s| s.content.contains("JSON") && s.style.bg.is_none())
         );
+    }
+
+    #[test]
+    fn error_modal_formats_ollama_json_copies_and_recalls() {
+        use super::io::{encode_base64, format_error_for_modal};
+        use super::state::StatusLevel;
+
+        assert_eq!(encode_base64(b"hello"), "aGVsbG8=");
+
+        let raw = r#"RuntimeError: ollama request failed: 400 {"error":"the prompt is longer than the context length currently available to the model"}"#;
+        let (clean, hint) = format_error_for_modal(raw);
+        assert!(!clean.starts_with("RuntimeError:"));
+        assert!(!clean.contains("{\"error\""));
+        assert!(clean.contains("400 the prompt is longer than the context length"));
+        assert!(hint.as_deref().is_some_and(|h| h.contains("context window")));
+
+        let mut st = sample_state();
+        st.open_error("LLM Error", raw);
+        assert_eq!(st.status_level, StatusLevel::Error);
+        assert!(matches!(st.modal, Modal::Error(_)));
+        assert!(st.last_error.is_some());
+
+        // Copy returns CopyToClipboard with error message & hint
+        let copy_act = st.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), 24);
+        match copy_act {
+            Action::CopyToClipboard(payload) => {
+                assert!(payload.contains("LLM Error:"));
+                assert!(payload.contains("context length"));
+                assert!(payload.contains("Hint:"));
+            }
+            other => panic!("expected CopyToClipboard, got {other:?}"),
+        }
+
+        // Render modal headlessly
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| render::draw(f, &st)).unwrap();
+
+        // Dismiss with Esc, keep last_error, reopen with 'e'
+        st.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), 24);
+        assert!(matches!(st.modal, Modal::None));
+        assert_eq!(st.status_level, StatusLevel::Error);
+        assert!(st.status.contains("[e]"));
+
+        st.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE), 24);
+        assert!(matches!(st.modal, Modal::Error(_)));
+
+        // Dismiss and verify non-error status resets StatusLevel to Info
+        st.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), 24);
+        st.handle_key(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT), 24);
+        assert_eq!(st.status_level, StatusLevel::Info);
+
+        // Long single-line error with no newline or hint should still scroll
+        let long_msg = "x".repeat(200);
+        st.open_error("Long Error", &long_msg);
+        st.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE), 24);
+        match &st.modal {
+            Modal::Error(err_st) => assert!(err_st.scroll > 0),
+            other => panic!("expected Error modal, got {other:?}"),
+        }
     }
 }

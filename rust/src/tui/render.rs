@@ -7,8 +7,8 @@ use similar::{ChangeTag, TextDiff};
 
 use super::io::{format_bytes, is_small_cpu_model, section_names};
 use super::state::{
-    AppState, ConsolidateModalState, ContextModalState, DiffModalState, FixTermState, Modal,
-    RefineSectionState, SearchSrtState,
+    AppState, ConsolidateModalState, ContextModalState, DiffModalState, ErrorModalState,
+    FixTermState, Modal, RefineSectionState, SearchSrtState, StatusLevel,
 };
 
 pub fn draw(frame: &mut Frame, state: &AppState) {
@@ -58,6 +58,7 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         Modal::RegenerateConfirm => draw_regenerate_modal(frame, state),
         Modal::SearchSrt(st) => draw_search_srt_modal(frame, st),
         Modal::Diff(st) => draw_diff_modal(frame, st),
+        Modal::Error(st) => draw_error_modal(frame, st),
     }
 }
 
@@ -175,17 +176,19 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, state: &AppState) {
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, state: &AppState) {
-    let status_style = if state.busy {
-        Style::default()
+    let status_style = match state.status_level {
+        StatusLevel::Busy => Style::default()
             .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::Green)
+            .add_modifier(Modifier::BOLD),
+        StatusLevel::Error => Style::default()
+            .fg(Color::Red)
+            .add_modifier(Modifier::BOLD),
+        StatusLevel::Info => Style::default().fg(Color::Green),
     };
     let lines = vec![
         Line::from(Span::styled(format!(" {}", state.status), status_style)),
         Line::from(Span::styled(
-            " [j/k]Scroll  [f]Fix  [c]Context  [C]Consolidate  [r]Refine  [R]Regen  [s//]SRT  [d]Diff  [u]Undo  [q]Quit",
+            " [j/k]Scroll [f]Fix [c]Ctx [C]Clean [r]Refine [R]Regen [s//]SRT [d]Diff [u]Undo [e]Err [q]Quit",
             Style::default().fg(Color::DarkGray),
         )),
     ];
@@ -657,6 +660,65 @@ fn draw_diff_modal(frame: &mut Frame, st: &DiffModalState) {
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             hint,
+            Style::default().fg(Color::DarkGray),
+        ))),
+        chunks[1],
+    );
+}
+
+fn draw_error_modal(frame: &mut Frame, st: &ErrorModalState) {
+    let area = centered_rect(76, 55, frame.area());
+    frame.render_widget(Clear, area);
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(1)])
+        .split(area);
+
+    let mut lines: Vec<Line> = st
+        .message
+        .lines()
+        .map(|line| Line::from(Span::styled(line.to_string(), Style::default().fg(Color::White))))
+        .collect();
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "An unknown error occurred.",
+            Style::default().fg(Color::White),
+        )));
+    }
+    if let Some(hint) = &st.hint {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            hint.clone(),
+            Style::default().fg(Color::Yellow),
+        )));
+    }
+    if let Some(note) = &st.copied_notice {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            note.clone(),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        )));
+    }
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .title(format!(" {} ", st.title))
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::Red)),
+            )
+            .wrap(Wrap { trim: false })
+            .scroll((st.scroll, 0)),
+        chunks[0],
+    );
+
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            " c/y: Copy to clipboard | j/k: scroll | Esc/Enter/q: Dismiss",
             Style::default().fg(Color::DarkGray),
         ))),
         chunks[1],

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 use similar::TextDiff;
@@ -159,4 +161,132 @@ pub fn section_names(is_video: bool) -> &'static [&'static str] {
             "Pendências",
         ]
     }
+}
+
+pub fn format_error_for_modal(raw: &str) -> (String, Option<String>) {
+    let mut msg = raw.trim().to_string();
+    for prefix in [
+        "RuntimeError: ",
+        "ValueError: ",
+        "OSError: ",
+        "FileNotFoundError: ",
+    ] {
+        if let Some(rest) = msg.strip_prefix(prefix) {
+            msg = rest.trim().to_string();
+            break;
+        }
+    }
+
+    if let (Some(start), Some(end)) = (msg.find('{'), msg.rfind('}'))
+        && end > start
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&msg[start..=end])
+        && let Some(err_str) = val.get("error").and_then(|v| v.as_str())
+    {
+        let err_trimmed = err_str.trim();
+        if !err_trimmed.is_empty() {
+            let prefix = msg[..start].trim();
+            msg = if prefix.is_empty() {
+                err_trimmed.to_string()
+            } else {
+                format!("{prefix} {err_trimmed}")
+            };
+        }
+    }
+
+    let lower = msg.to_lowercase();
+    let hint = if lower.contains("context length") || lower.contains("prompt is longer") {
+        Some(
+            "Hint: Prompt exceeded the model's context window. Try a shorter instruction or a model with a larger context."
+                .to_string(),
+        )
+    } else if lower.contains("could not connect") || lower.contains("connection refused") {
+        Some("Hint: Ensure Ollama is running ('ollama serve') and reachable.".to_string())
+    } else if lower.contains("not found") {
+        Some("Hint: Pull the model with 'ollama pull <model>' or switch models.".to_string())
+    } else {
+        None
+    };
+
+    (msg, hint)
+}
+
+pub(crate) fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn try_clipboard_cmd(program: &str, args: &[&str], text: &str) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(text.as_bytes());
+    }
+    child.wait().is_ok_and(|s| s.success())
+}
+
+pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if try_clipboard_cmd("pbcopy", &[], text) {
+            return Ok("pbcopy");
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if try_clipboard_cmd("clip", &[], text) {
+            return Ok("clip");
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        if wayland && try_clipboard_cmd("wl-copy", &[], text) {
+            return Ok("wl-copy");
+        }
+        if try_clipboard_cmd("xclip", &["-selection", "clipboard"], text) {
+            return Ok("xclip");
+        }
+        if try_clipboard_cmd("xsel", &["--clipboard", "--input"], text) {
+            return Ok("xsel");
+        }
+        if !wayland && try_clipboard_cmd("wl-copy", &[], text) {
+            return Ok("wl-copy");
+        }
+    }
+
+    // Fallback: OSC 52 escape sequence for terminals supporting remote clipboard copy.
+    let encoded = encode_base64(text.as_bytes());
+    let mut stdout = std::io::stdout();
+    write!(stdout, "\x1b]52;c;{encoded}\x07")
+        .and_then(|()| stdout.flush())
+        .map(|()| "terminal (OSC 52)")
+        .map_err(|e| format!("no clipboard tool available and OSC 52 write failed: {e}"))
 }

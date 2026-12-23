@@ -41,6 +41,16 @@ def resolve_ollama_base_url(base_url: str | None = None) -> str:
     return raw.rstrip("/")
 
 
+def _extract_ollama_error(resp: httpx.Response) -> str:
+    try:
+        data = resp.json()
+        if isinstance(data, dict) and isinstance(data.get("error"), str) and data["error"].strip():
+            return data["error"].strip()
+    except Exception:
+        pass
+    return resp.text.strip()
+
+
 def _parse_tool_calls(raw_calls: list[dict[str, Any]] | None) -> tuple[ToolCall, ...]:
     if not raw_calls:
         return ()
@@ -123,8 +133,9 @@ class OllamaBackend:
         """Posts generate request and handles 404 auto-pull fallback."""
         resp = self._post_with_auto_pull(client, "/api/generate", payload)
         if resp.status_code != 200:
-            logger.error("Ollama request failed: %s %s", resp.status_code, resp.text)
-            raise RuntimeError(f"ollama request failed: {resp.status_code} {resp.text.strip()}")
+            detail = _extract_ollama_error(resp)
+            logger.error("Ollama request failed: %s %s", resp.status_code, detail)
+            raise RuntimeError(f"ollama request failed: {resp.status_code} {detail}")
 
         data = resp.json()
         return clean_llm_output(data.get("response", "").strip())
@@ -176,8 +187,9 @@ class OllamaBackend:
             raise ToolNotSupportedError(f"Model '{self.model_name}' does not support tools: {resp.text.strip()}")
 
         if resp.status_code != 200:
-            logger.error("Ollama chat request failed: %s %s", resp.status_code, resp.text)
-            raise RuntimeError(f"ollama request failed: {resp.status_code} {resp.text.strip()}")
+            detail = _extract_ollama_error(resp)
+            logger.error("Ollama chat request failed: %s %s", resp.status_code, detail)
+            raise RuntimeError(f"ollama request failed: {resp.status_code} {detail}")
 
         data = resp.json()
         msg = data.get("message") or {}

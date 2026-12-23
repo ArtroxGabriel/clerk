@@ -2,7 +2,23 @@ use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::io::{MeetingContextJson, build_unified_diff, section_names};
+use super::io::{MeetingContextJson, build_unified_diff, format_error_for_modal, section_names};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusLevel {
+    Info,
+    Busy,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErrorModalState {
+    pub title: String,
+    pub message: String,
+    pub hint: Option<String>,
+    pub scroll: u16,
+    pub copied_notice: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct UndoSnapshot {
@@ -94,6 +110,7 @@ pub enum Modal {
     RegenerateConfirm,
     SearchSrt(SearchSrtState),
     Diff(DiffModalState),
+    Error(ErrorModalState),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +144,7 @@ pub enum Action {
         description: String,
     },
     PerformUndo,
+    CopyToClipboard(String),
 }
 
 pub struct AppState {
@@ -143,6 +161,8 @@ pub struct AppState {
     pub ata_scroll: u16,
     pub busy: bool,
     pub status: String,
+    pub status_level: StatusLevel,
+    pub last_error: Option<ErrorModalState>,
     pub modal: Modal,
     pub pending_consolidate_files: Vec<(PathBuf, u64)>,
 }
@@ -172,9 +192,39 @@ impl AppState {
             ata_scroll: 0,
             busy: false,
             status: "Ready. Press a key below to refine, search SRT, or edit context.".to_string(),
+            status_level: StatusLevel::Info,
+            last_error: None,
             modal: Modal::None,
             pending_consolidate_files: Vec::new(),
         }
+    }
+
+    pub fn set_status(&mut self, msg: impl Into<String>) {
+        self.status = msg.into();
+        self.status_level = StatusLevel::Info;
+    }
+
+    pub fn set_busy(&mut self, msg: impl Into<String>) {
+        self.busy = true;
+        self.status = msg.into();
+        self.status_level = StatusLevel::Busy;
+    }
+
+    pub fn open_error(&mut self, title: impl Into<String>, raw_error: &str) {
+        let title_str = title.into();
+        let (message, hint) = format_error_for_modal(raw_error);
+        let err_state = ErrorModalState {
+            title: title_str.clone(),
+            message: message.clone(),
+            hint,
+            scroll: 0,
+            copied_notice: None,
+        };
+        self.last_error = Some(err_state.clone());
+        let first_line = message.lines().next().unwrap_or("").trim();
+        self.status = format!("{title_str}: {first_line} (press [e] to view)");
+        self.status_level = StatusLevel::Error;
+        self.modal = Modal::Error(err_state);
     }
 
     pub fn filename(&self) -> String {
@@ -188,7 +238,7 @@ impl AppState {
     pub fn open_proposal_diff(&mut self, proposed_ata: String, description: String) {
         let diff_text = build_unified_diff(&self.current_ata, &proposed_ata, &self.filename());
         if diff_text.trim().is_empty() {
-            self.status = "No changes proposed by the model.".to_string();
+            self.set_status("No changes proposed by the model.");
             return;
         }
         self.modal = Modal::Diff(DiffModalState {
@@ -212,6 +262,7 @@ impl AppState {
             Modal::RegenerateConfirm => self.handle_regenerate_key(key),
             Modal::SearchSrt(_) => self.handle_search_srt_key(key, half_page),
             Modal::Diff(_) => self.handle_diff_key(key, half_page),
+            Modal::Error(_) => self.handle_error_key(key, half_page),
         }
     }
 
@@ -273,7 +324,7 @@ impl AppState {
                     self.srt_path.as_deref(),
                 );
                 if files.is_empty() {
-                    self.status = "No temporary/backup files to clean up.".to_string();
+                    self.set_status("No temporary/backup files to clean up.");
                 } else {
                     self.pending_consolidate_files = files.clone();
                     self.modal = Modal::Consolidate(ConsolidateModalState { files });
@@ -292,7 +343,7 @@ impl AppState {
                 if self.srt_path.as_ref().is_some_and(|p| p.is_file()) {
                     self.modal = Modal::RegenerateConfirm;
                 } else {
-                    self.status = "Full re-generation requires a companion .srt file.".to_string();
+                    self.set_status("Full re-generation requires a companion .srt file.");
                 }
                 Action::None
             }
@@ -305,7 +356,7 @@ impl AppState {
                         input_focused: true,
                     });
                 } else {
-                    self.status = "SRT search requires a companion .srt file.".to_string();
+                    self.set_status("SRT search requires a companion .srt file.");
                 }
                 Action::None
             }
@@ -329,11 +380,21 @@ impl AppState {
             }
             (KeyCode::Char('u'), KeyModifiers::NONE) => {
                 if self.undo_stack.is_empty() {
-                    self.status = "Nothing to undo.".to_string();
+                    self.set_status("Nothing to undo.");
                     Action::None
                 } else {
                     Action::PerformUndo
                 }
+            }
+            (KeyCode::Char('e'), KeyModifiers::NONE) => {
+                if let Some(mut err) = self.last_error.clone() {
+                    err.copied_notice = None;
+                    err.scroll = 0;
+                    self.modal = Modal::Error(err);
+                } else {
+                    self.set_status("No errors recorded in this session.");
+                }
+                Action::None
             }
             _ => Action::None,
         }
@@ -644,6 +705,68 @@ impl AppState {
                 Action::None
             }
             (KeyCode::Char('G'), _) => {
+                st.scroll = max_scroll;
+                Action::None
+            }
+            _ => Action::None,
+        }
+    }
+
+    fn handle_error_key(&mut self, key: KeyEvent, half_page: u16) -> Action {
+        let Modal::Error(st) = &mut self.modal else {
+            return Action::None;
+        };
+        let msg_lines: usize = st
+            .message
+            .lines()
+            .map(|l| l.chars().count().max(1).div_ceil(30))
+            .sum();
+        let hint_lines = st
+            .hint
+            .as_ref()
+            .map_or(0, |h| 2 + h.chars().count().max(1).div_ceil(30));
+        let notice_lines = st
+            .copied_notice
+            .as_ref()
+            .map_or(0, |n| 2 + n.chars().count().max(1).div_ceil(30));
+        let max_scroll = msg_lines
+            .saturating_add(hint_lines)
+            .saturating_add(notice_lines)
+            .saturating_sub(1) as u16;
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q'), _) => {
+                self.modal = Modal::None;
+                Action::None
+            }
+            (KeyCode::Char('c') | KeyCode::Char('y'), KeyModifiers::NONE) => {
+                let mut payload = format!("{}: {}", st.title, st.message);
+                if let Some(hint) = &st.hint {
+                    payload.push('\n');
+                    payload.push_str(hint);
+                }
+                Action::CopyToClipboard(payload)
+            }
+            (KeyCode::Char('j') | KeyCode::Down, _) => {
+                st.scroll = (st.scroll + 1).min(max_scroll);
+                Action::None
+            }
+            (KeyCode::Char('k') | KeyCode::Up, _) => {
+                st.scroll = st.scroll.saturating_sub(1);
+                Action::None
+            }
+            (KeyCode::Char('d'), KeyModifiers::CONTROL) | (KeyCode::PageDown, _) => {
+                st.scroll = (st.scroll + half_page).min(max_scroll);
+                Action::None
+            }
+            (KeyCode::Char('u'), KeyModifiers::CONTROL) | (KeyCode::PageUp, _) => {
+                st.scroll = st.scroll.saturating_sub(half_page);
+                Action::None
+            }
+            (KeyCode::Char('g'), KeyModifiers::NONE) | (KeyCode::Home, _) => {
+                st.scroll = 0;
+                Action::None
+            }
+            (KeyCode::Char('G'), _) | (KeyCode::End, _) => {
                 st.scroll = max_scroll;
                 Action::None
             }
