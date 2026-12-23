@@ -4,11 +4,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from clerk.backends import ChatResponse
 from clerk.summarize import (
     DEFAULT_MAX_WORDS_PER_CHUNK,
     parse_summary_sections,
-    split_transcript_by_words,
+    split_transcript_smart,
     summarize_transcript,
 )
 
@@ -39,9 +38,9 @@ def test_parse_summary_sections_handles_markdown_bold_and_colons() -> None:
     assert sections["Conclusões ou mensagens finais"] == ["Perda de diálogo."]
 
 
-def test_split_transcript_by_words() -> None:
+def test_split_transcript_smart() -> None:
     text = "word1 word2 word3\nword4 word5 word6"
-    chunks = split_transcript_by_words(text, max_words=3)
+    chunks = split_transcript_smart(text, max_words=3)
     assert len(chunks) == 2
     assert chunks[0] == "word1 word2 word3"
     assert chunks[1] == "word4 word5 word6"
@@ -191,9 +190,6 @@ def test_summarize_multi_chunk_review_applies_entity_replacements() -> None:
             self.prompts.append(prompt)
             return self.responses.pop(0)
 
-        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
-            return ChatResponse(content=self.generate(str(messages)))
-
         def cleanup(self) -> None:
             pass
 
@@ -247,7 +243,7 @@ def test_summarize_empty_response_from_ollama() -> None:
 
 def test_split_transcript_giant_line() -> None:
     giant_line = "word " * 10
-    chunks = split_transcript_by_words(giant_line.strip(), max_words=3)
+    chunks = split_transcript_smart(giant_line.strip(), max_words=3)
     assert len(chunks) == 4
     assert chunks[0] == "word word word"
 
@@ -273,18 +269,6 @@ def test_summarize_auto_model_pull() -> None:
         res = summarize_transcript("transcript for pulled model")
         assert res == "## Pontos principais\n* Pulled model summary"
         assert mock_client.post.call_count == 4
-
-
-def test_unload_ollama_model_handles_exception() -> None:
-    from clerk.summarize import unload_ollama_model
-
-    mock_client = MagicMock()
-    mock_client.post.side_effect = Exception("Connection error")
-    mock_client.__enter__.return_value = mock_client
-
-    with patch("httpx.Client", return_value=mock_client):
-        # Should not raise exception when unloading fails
-        unload_ollama_model("test_model", "http://localhost:11434")
 
 
 def test_summarize_connection_error() -> None:
@@ -325,9 +309,6 @@ class FakeLLMBackend:
         self.generated_prompts.append(prompt)
         return self.response_text
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
-        return ChatResponse(content=self.response_text)
-
     def cleanup(self) -> None:
         self.cleaned_up = True
 
@@ -352,9 +333,6 @@ def test_summarize_cleans_up_backend_on_error() -> None:
             self.cleaned_up = False
 
         def generate(self, prompt: str) -> str:
-            raise RuntimeError("Inference failed")
-
-        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
             raise RuntimeError("Inference failed")
 
         def cleanup(self) -> None:
@@ -415,9 +393,6 @@ def test_review_ignores_parenthetical_meta_commentary_and_non_phonetic_rewrites(
 
         def generate(self, prompt: str) -> str:
             return self.responses.pop(0)
-
-        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
-            return ChatResponse(content=self.generate(str(messages)))
 
         def cleanup(self) -> None:
             pass
@@ -493,9 +468,6 @@ def test_review_avoids_prefix_doubling_and_markdown_leak() -> None:
 
         def generate(self, prompt: str) -> str:
             return self.responses.pop(0)
-
-        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
-            return ChatResponse(content=self.generate(str(messages)))
 
         def cleanup(self) -> None:
             pass

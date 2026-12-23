@@ -14,10 +14,9 @@ from .backends import (
     DEFAULT_LLM_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
     LLMBackend,
-    OllamaBackend,
     get_backend,
 )
-from .backends.ollama import UNLOAD_TIMEOUT_SECONDS
+from .config import is_small_cpu_model
 from .prompts import (
     PromptManager,
     PromptStrategy,
@@ -37,9 +36,6 @@ def split_transcript_smart(
 ) -> list[str]:
     """Splits transcript into chunks without breaking mid-sentence, word, or phrase."""
     return _core.split_transcript_smart(transcript, max_words)
-
-
-split_transcript_by_words = split_transcript_smart
 
 
 @dataclass(frozen=True)
@@ -71,27 +67,8 @@ def normalize_markdown_bullets(text: str) -> str:
     return _core.normalize_markdown_bullets(text)
 
 
-def unload_ollama_model(
-    model_name: str,
-    base_url: str,
-    timeout_seconds: float = UNLOAD_TIMEOUT_SECONDS,
-) -> None:
-    """Unload model from Ollama memory by posting keep_alive: 0."""
-    OllamaBackend(model_name=model_name, base_url=base_url, timeout_seconds=timeout_seconds).cleanup()
-
-
 def parse_summary_sections(summary: str, is_video: bool = False) -> dict[str, list[str]]:
     return dict(_core.parse_summary_sections(summary, is_video))
-
-
-def _call_ollama_generate(
-    prompt: str,
-    model_name: str,
-    base_url: str,
-    timeout_seconds: float,
-) -> str:
-    backend = OllamaBackend(model_name=model_name, base_url=base_url, timeout_seconds=timeout_seconds)
-    return backend.generate(prompt)
 
 
 def _process_chunks(
@@ -331,10 +308,8 @@ def summarize_transcript(
     lang_name = get_language_name(language)
     config = get_summary_config(is_video)
 
-    if not is_gpu_model:
-        lower_m = model_name.lower()
-        if any(kw in lower_m for kw in ("llama3", "qwen", "gemma", "gpu", "cuda", "4b", "7b", "8b")):
-            is_gpu_model = True
+    if not is_gpu_model and not is_small_cpu_model(model_name, is_gpu=False):
+        is_gpu_model = True
 
     prompt_strategy = PromptManager.get_strategy(
         is_gpu_model=is_gpu_model,

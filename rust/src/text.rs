@@ -33,14 +33,14 @@ static BULLET_MARKER_RE: LazyLock<Regex> =
 static ITEM_PREFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^([-*]|\d+\.)\s*(.*)$").expect("valid item prefix regex"));
 
-const VIDEO_SECTIONS: &[&str] = &[
+pub(crate) const VIDEO_SECTIONS: &[&str] = &[
     "Resumo geral",
     "Principais tópicos",
     "Momentos importantes",
     "Conclusões ou mensagens finais",
 ];
 
-const MEETING_SECTIONS: &[&str] = &[
+pub(crate) const MEETING_SECTIONS: &[&str] = &[
     "Contexto",
     "Pauta e discussões",
     "Decisões",
@@ -83,7 +83,7 @@ fn build_section_header_re(sections: &[&str]) -> Regex {
         .expect("valid section header regex")
 }
 
-fn is_all_ascii_digits(s: &str) -> bool {
+pub(crate) fn is_all_ascii_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 

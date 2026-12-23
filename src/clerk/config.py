@@ -60,6 +60,15 @@ VALID_COMPUTE_TYPES = {
     "default",
 }
 VALID_DEVICES = {"cpu", "cuda", "gpu", "auto"}
+_GPU_MODEL_HINTS = ("llama3", "qwen", "gemma", "gpu", "cuda", "4b", "7b", "8b", "14b", "32b")
+
+
+def is_small_cpu_model(model_name: str, is_gpu: bool = False) -> bool:
+    """Returns True when running on a small CPU-tier LLM model."""
+    if is_gpu:
+        return False
+    lower_m = model_name.lower()
+    return not any(hint in lower_m for hint in _GPU_MODEL_HINTS)
 
 
 @dataclass(frozen=True)

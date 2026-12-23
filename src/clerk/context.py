@@ -154,16 +154,19 @@ class MeetingContext:
         return ", ".join(terms) if terms else None
 
 
-def _base_stem(stem: str) -> str:
+def base_stem(stem: str) -> str:
     for suffix in _SUMMARY_SUFFIXES:
         if stem.endswith(suffix) and len(stem) > len(suffix):
             return stem[: -len(suffix)]
     return stem
 
 
+_base_stem = base_stem
+
+
 def resolve_context_path(anchor_path: Path) -> Path:
     """Computes the per-meeting <stem>_context.json sidecar path from a summary, transcript, or input file."""
-    return anchor_path.parent / f"{_base_stem(anchor_path.stem)}_context.json"
+    return anchor_path.parent / f"{base_stem(anchor_path.stem)}_context.json"
 
 
 def load_context_file(path: Path) -> MeetingContext:
@@ -414,7 +417,7 @@ def find_consolidatable_files(anchor_path: Path, srt_path: Path | None = None) -
     Always preserves the core deliverables: summary (.md), metadata (_metadata.json), and transcript (.srt).
     """
     parent = anchor_path.parent
-    base = _base_stem(anchor_path.stem)
+    base = base_stem(anchor_path.stem)
     candidates: list[Path] = [
         parent / f"{base}_normalized.wav",
         parent / f"{base}_transcript.srt.orig",

@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 use pyo3::prelude::*;
 use regex::{Regex, RegexBuilder};
 
+use crate::text::is_all_ascii_digits;
+
 static TIMESTAMP_LINE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\d{2}:\d{2}:\d{2})[,\.]\d{3}\s*-->\s*(\d{2}:\d{2}:\d{2})[,\.]\d{3}")
         .expect("valid timestamp regex")
@@ -37,10 +39,6 @@ pub type RawSrtMatchWindow = (String, String, String, Vec<i64>);
 
 fn is_stopword(word: &str) -> bool {
     STOPWORDS.contains(word)
-}
-
-fn is_all_ascii_digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn flush_block(
@@ -104,13 +102,14 @@ pub fn parse_srt_blocks(srt_content: &str) -> Vec<RawSrtBlock> {
             continue;
         }
 
-        if cur_start.is_none() && is_all_ascii_digits(stripped) {
-            if let Ok(parsed) = stripped.parse::<i64>() {
-                cur_idx = Some(parsed);
-                block_start_line = line_num;
-                last_line_num = line_num;
-                continue;
-            }
+        if cur_start.is_none()
+            && is_all_ascii_digits(stripped)
+            && let Ok(parsed) = stripped.parse::<i64>()
+        {
+            cur_idx = Some(parsed);
+            block_start_line = line_num;
+            last_line_num = line_num;
+            continue;
         }
 
         if let Some(caps) = TIMESTAMP_LINE_RE.captures(stripped) {
