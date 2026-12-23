@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import difflib
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,7 +26,6 @@ if TYPE_CHECKING:
 
     from .config import ResolvedConfig
     from .healthcheck import HealthCheckReport
-    from .srt_search import SrtMatchWindow
 
 _stdout_console: Console | None = None
 _stderr_console: Console | None = None
@@ -68,9 +66,6 @@ def format_time_hhmmssmm(seconds: float) -> str:
     mins, rem = divmod(rem, 6000)
     secs, cs = divmod(rem, 100)
     return f"{hours:02d}:{mins:02d}:{secs:02d}:{cs:02d}"
-
-
-_format_time_hhmmssmm = format_time_hhmmssmm
 
 
 def render_startup_banner(
@@ -145,16 +140,16 @@ def _build_timings_table(timings: dict[str, Any], verbose: bool) -> Table:
     t_table.add_column("Phase", style="bold cyan")
     t_table.add_column("Duration", style="bold green", justify="right")
 
-    t_table.add_row("  • Total Time", _format_time_hhmmssmm(float(timings.get("total_seconds", 0.0))))
+    t_table.add_row("  • Total Time", format_time_hhmmssmm(float(timings.get("total_seconds", 0.0))))
     if verbose:
         t_table.add_row(
-            "    - Audio Extract", _format_time_hhmmssmm(float(timings.get("audio_extraction_seconds", 0.0)))
+            "    - Audio Extract", format_time_hhmmssmm(float(timings.get("audio_extraction_seconds", 0.0)))
         )
         t_table.add_row(
-            "    - Transcription", _format_time_hhmmssmm(float(timings.get("transcription_seconds", 0.0)))
+            "    - Transcription", format_time_hhmmssmm(float(timings.get("transcription_seconds", 0.0)))
         )
         t_table.add_row(
-            "    - Summarization", _format_time_hhmmssmm(float(timings.get("summarization_seconds", 0.0)))
+            "    - Summarization", format_time_hhmmssmm(float(timings.get("summarization_seconds", 0.0)))
         )
     return t_table
 
@@ -170,7 +165,7 @@ def _build_metrics_table(metadata: dict[str, Any], word_counts: dict[str, Any]) 
 
     duration = float(metadata.get("duration", 0.0))
     speech = float(metadata.get("duration_after_vad", 0.0))
-    m_table.add_row("  • Audio Duration", f"{_format_time_hhmmssmm(duration)} (Speech: {_format_time_hhmmssmm(speech)})")
+    m_table.add_row("  • Audio Duration", f"{format_time_hhmmssmm(duration)} (Speech: {format_time_hhmmssmm(speech)})")
     t_words = word_counts.get("transcript_words", 0)
     s_words = word_counts.get("summary_words", 0)
     m_table.add_row("  • Word Counts", f"{t_words} words transcript ➔ {s_words} words summary")
@@ -261,7 +256,7 @@ def create_transcription_progress(console: Console | None = None) -> Progress:
 def print_step_complete(message: str, elapsed: float | None = None, console: Console | None = None) -> None:
     """Print step completion confirmation with green checkmark."""
     out = console or get_console()
-    timing_str = f" [dim]({_format_time_hhmmssmm(elapsed)})[/dim]" if elapsed is not None else ""
+    timing_str = f" [dim]({format_time_hhmmssmm(elapsed)})[/dim]" if elapsed is not None else ""
     out.print(f"[bold green]✔[/bold green] {message}{timing_str}")
 
 
@@ -354,62 +349,6 @@ def prompt_recovery_menu(
         return current_llm, current_whisper, current_compute, current_device, True
 
     return current_llm, current_whisper, current_compute, current_device, False
-
-
-def render_srt_search_results(
-    query: str,
-    matches: list[SrtMatchWindow],
-    console: Console | None = None,
-) -> None:
-    """Render timestamped SRT search matches inside a styled Rich panel."""
-    out = console or get_console()
-    if not matches:
-        out.print(
-            Panel(
-                f"[yellow]No SRT matches found for query:[/yellow] [bold]{query}[/bold]",
-                title="[bold yellow]🔍 SRT Search[/bold yellow]",
-                border_style="yellow",
-                padding=(0, 1),
-            )
-        )
-        return
-
-    text = Text()
-    for i, win in enumerate(matches):
-        if i > 0:
-            text.append("\n\n")
-        text.append(f"[{win.start_time} -> {win.end_time}] ", style="bold green")
-        text.append(win.text, style="white")
-
-    title = f"[bold green]🔍 SRT Grounding ({len(matches)} excerpts for '{query}')[/bold green]"
-    out.print(Panel(text, title=title, border_style="green", padding=(1, 2)))
-
-
-def render_ata_diff(
-    old_ata: str,
-    new_ata: str,
-    title: str = "Proposed Ata Changes",
-    console: Console | None = None,
-) -> None:
-    """Render a colorized unified diff between the current and proposed Ata markdown."""
-    out = console or get_console()
-    diff_lines = list(difflib.unified_diff(old_ata.splitlines(), new_ata.splitlines(), lineterm="", n=2))
-    if not diff_lines:
-        out.print("[dim]No structural changes between current and proposed Ata.[/dim]")
-        return
-
-    diff_text = Text()
-    for line in diff_lines:
-        if line.startswith(("+++", "---", "@@")):
-            continue
-        if line.startswith("+"):
-            diff_text.append(f"+ {line[1:].lstrip()}\n", style="bold green")
-        elif line.startswith("-"):
-            diff_text.append(f"- {line[1:].lstrip()}\n", style="bold red")
-        elif line.strip():
-            diff_text.append(f"  {line.lstrip()}\n", style="dim")
-
-    out.print(Panel(diff_text, title=f"[bold yellow]± {title}[/bold yellow]", border_style="yellow", padding=(1, 2)))
 
 
 def render_healthcheck_report(

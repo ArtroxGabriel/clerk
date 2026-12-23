@@ -9,8 +9,6 @@ import httpx
 
 from clerk.prompts import clean_llm_output
 
-from .base import ChatResponse, ToolCall, ToolNotSupportedError
-
 logger = logging.getLogger(__name__)
 
 DEFAULT_LLM_MODEL = "LiquidAI/lfm2.5-1.2b-instruct"
@@ -49,19 +47,6 @@ def _extract_ollama_error(resp: httpx.Response) -> str:
     except Exception:
         pass
     return resp.text.strip()
-
-
-def _parse_tool_calls(raw_calls: list[dict[str, Any]] | None) -> tuple[ToolCall, ...]:
-    if not raw_calls:
-        return ()
-    parsed: list[ToolCall] = []
-    for item in raw_calls:
-        fn = item.get("function") or {}
-        name = str(fn.get("name", "")).strip()
-        args = fn.get("arguments")
-        if name and isinstance(args, dict):
-            parsed.append(ToolCall(name=name, arguments=args))
-    return tuple(parsed)
 
 
 class OllamaBackend:
@@ -157,45 +142,6 @@ class OllamaBackend:
                 f"ollama request failed: Could not connect to local Ollama server at {self.base_url}. "
                 "Ensure Ollama is running ('ollama serve')."
             ) from err
-
-    def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-    ) -> ChatResponse:
-        """Executes a multi-turn chat request against Ollama /api/chat."""
-        payload: dict[str, Any] = {
-            "model": self.model_name,
-            "messages": messages,
-            "stream": False,
-            "think": False,
-            "options": self.options,
-        }
-        if tools:
-            payload["tools"] = tools
-
-        try:
-            resp = self._post_with_auto_pull(self._get_client(), "/api/chat", payload)
-        except (httpx.ConnectError, httpx.ConnectTimeout) as err:
-            logger.error("Could not connect to Ollama at %s: %s", self.base_url, err)
-            raise RuntimeError(
-                f"ollama request failed: Could not connect to local Ollama server at {self.base_url}. "
-                "Ensure Ollama is running ('ollama serve')."
-            ) from err
-
-        if resp.status_code == 400 and "support tools" in resp.text.lower():
-            raise ToolNotSupportedError(f"Model '{self.model_name}' does not support tools: {resp.text.strip()}")
-
-        if resp.status_code != 200:
-            detail = _extract_ollama_error(resp)
-            logger.error("Ollama chat request failed: %s %s", resp.status_code, detail)
-            raise RuntimeError(f"ollama request failed: {resp.status_code} {detail}")
-
-        data = resp.json()
-        msg = data.get("message") or {}
-        content = clean_llm_output(str(msg.get("content", "")).strip())
-        tool_calls = _parse_tool_calls(msg.get("tool_calls"))
-        return ChatResponse(content=content, tool_calls=tool_calls)
 
     def cleanup(self) -> None:
         """Unloads model from Ollama memory via keep_alive: 0 and closes HTTP client."""

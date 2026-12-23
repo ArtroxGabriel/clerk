@@ -262,6 +262,38 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _launch_interactive_session(
+    summary_path: Path,
+    srt_path: Path | None,
+    cfg: ResolvedConfig,
+    *,
+    language: str,
+    is_gpu_mode: bool,
+    initial_context: MeetingContext | None,
+) -> None:
+    interactive_kwargs: dict = {
+        "summary_path": summary_path,
+        "srt_path": srt_path,
+        "llm_model": cfg.llm_model,
+        "language": language,
+        "is_video": cfg.is_video,
+        "is_gpu": is_gpu_mode,
+    }
+    if initial_context is not None:
+        interactive_kwargs["initial_context"] = initial_context
+    run_interactive_session(**interactive_kwargs)
+
+
+def _run_consolidate_if_requested(anchor: Path | None, srt_path: Path | None, consolidate: bool) -> None:
+    if not consolidate or anchor is None or not anchor.exists():
+        return
+    removed = consolidate_outputs(anchor, srt_path=srt_path)
+    if removed:
+        get_console().print(
+            f"[green]✓ Consolidated outputs (removed {len(removed)} temporary/backup file(s))[/green]"
+        )
+
+
 @app.command()
 def main(
     positional_target: str | None = typer.Argument(
@@ -467,23 +499,15 @@ def main(
         if cfg.interactive_only:
             md_path = Path(cfg.target)
             companion_srt = resolve_companion_srt(md_path, explicit_srt=cfg.srt_path)
-            interactive_kwargs: dict = {
-                "summary_path": md_path,
-                "srt_path": companion_srt,
-                "llm_model": cfg.llm_model,
-                "language": cfg.language,
-                "is_video": cfg.is_video,
-                "is_gpu": is_gpu_mode,
-            }
-            if cfg.meeting_context is not None:
-                interactive_kwargs["initial_context"] = cfg.meeting_context
-            run_interactive_session(**interactive_kwargs)
-            if cfg.consolidate:
-                removed = consolidate_outputs(md_path, srt_path=companion_srt)
-                if removed:
-                    get_console().print(
-                        f"[green]✓ Consolidated outputs (removed {len(removed)} temporary/backup file(s))[/green]"
-                    )
+            _launch_interactive_session(
+                md_path,
+                companion_srt,
+                cfg,
+                language=cfg.language,
+                is_gpu_mode=is_gpu_mode,
+                initial_context=cfg.meeting_context,
+            )
+            _run_consolidate_if_requested(md_path, companion_srt, cfg.consolidate)
             return
 
         effective_context = cfg.meeting_context
@@ -518,30 +542,20 @@ def main(
                 effective_lang = (
                     (metadata.get("language") or "pt") if cfg.language.lower() == "auto" else cfg.language
                 )
-                interactive_kwargs = {
-                    "summary_path": summary_path,
-                    "srt_path": effective_srt,
-                    "llm_model": cfg.llm_model,
-                    "language": effective_lang,
-                    "is_video": cfg.is_video,
-                    "is_gpu": is_gpu_mode,
-                }
-                if effective_context is not None:
-                    interactive_kwargs["initial_context"] = effective_context
-                run_interactive_session(**interactive_kwargs)
+                _launch_interactive_session(
+                    summary_path,
+                    effective_srt,
+                    cfg,
+                    language=effective_lang,
+                    is_gpu_mode=is_gpu_mode,
+                    initial_context=effective_context,
+                )
             else:
                 render_markdown_preview(
                     markdown_content=summary_path.read_text(encoding="utf-8"),
                     title=summary_path.name,
                 )
-        if cfg.consolidate:
-            anchor = summary_path or transcript_path
-            if anchor and anchor.exists():
-                removed = consolidate_outputs(anchor, srt_path=transcript_path)
-                if removed:
-                    get_console().print(
-                        f"[green]✓ Consolidated outputs (removed {len(removed)} temporary/backup file(s))[/green]"
-                    )
+        _run_consolidate_if_requested(summary_path or transcript_path, transcript_path, cfg.consolidate)
     except KeyboardInterrupt as err:
         typer.echo("\nProcess interrupted by user. Exiting...", err=True)
         raise typer.Exit(code=EXIT_INTERRUPTED) from err

@@ -1,13 +1,7 @@
 from __future__ import annotations
 
-import re
-
 from clerk import _core
 
-NOISE_PATTERNS = re.compile(
-    r"^(\s*(\[\s*(music|música|applause|cheering|laughter|noise|silence|audio|ruído)\s*\]|\(\s*(music|música|applause|cheering|laughter|noise|silence|audio|ruído)\s*\)|subtitles by|legendas por|obrigado por assistir|thanks for watching|\.+|\?+|,+)\s*)+$",
-    re.IGNORECASE,
-)
 DEFAULT_MIN_TRANSCRIPT_WORDS = 3
 
 

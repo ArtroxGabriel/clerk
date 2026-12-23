@@ -7,17 +7,14 @@ from unittest.mock import MagicMock, patch
 from rich.console import Console
 
 from clerk.config import ResolvedConfig
-from clerk.srt_search import SrtMatchWindow
 from clerk.ui import (
     create_transcription_progress,
     get_console,
     get_err_console,
     print_step_complete,
     prompt_recovery_menu,
-    render_ata_diff,
     render_config_panel,
     render_markdown_preview,
-    render_srt_search_results,
     render_startup_banner,
     render_status_summary,
     step_spinner,
@@ -364,37 +361,6 @@ def test_print_step_complete() -> None:
     output = buf.getvalue()
     assert "Transcription completed" in output
     assert "00:00:12:34" in output
-
-
-def test_render_srt_search_results_empty_and_populated() -> None:
-    buf = io.StringIO()
-    test_console = Console(file=buf, force_terminal=True, width=100)
-
-    render_srt_search_results("inexistente", [], console=test_console)
-    render_srt_search_results(
-        "Gabriel",
-        [SrtMatchWindow("00:01:02", "00:01:10", "Gabriel assumiu o banco.", (2,))],
-        console=test_console,
-    )
-
-    output = buf.getvalue()
-    assert "No SRT matches found" in output
-    assert "00:01:02 -> 00:01:10" in output
-    assert "Gabriel assumiu o banco." in output
-
-
-def test_render_ata_diff_displays_added_and_removed_lines() -> None:
-    buf = io.StringIO()
-    test_console = Console(file=buf, force_terminal=True, width=100)
-
-    old_ata = "## Encaminhamentos\n* Migrar banco de dados\n"
-    new_ata = "## Encaminhamentos\n* Gabriel: Migrar banco de dados até sexta\n"
-
-    render_ata_diff(old_ata, new_ata, console=test_console)
-    output = buf.getvalue()
-    assert "@@" not in output
-    assert "- * Migrar banco de dados" in output
-    assert "+ * Gabriel: Migrar banco de dados até sexta" in output
 
 
 def test_step_spinner_yields_status_updater() -> None:
