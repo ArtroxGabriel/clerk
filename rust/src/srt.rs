@@ -30,6 +30,8 @@ static STOPWORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     ])
 });
 
+const MAX_MERGED_WINDOW_BLOCKS: usize = 8;
+
 pub type RawSrtBlock = (i64, String, String, usize, usize, String);
 pub type RawSrtMatchWindow = (String, String, String, Vec<i64>);
 
@@ -258,8 +260,16 @@ pub fn search_srt_file(
         let lo = pos.saturating_sub(window);
         let hi = (pos + window).min(total - 1);
         if let Some(last) = intervals.last_mut() {
-            if lo <= last.1 + 1 {
-                last.1 = last.1.max(hi);
+            let proposed_hi = last.1.max(hi);
+            if lo <= last.1 + 1 && (proposed_hi - last.0 + 1) <= MAX_MERGED_WINDOW_BLOCKS {
+                last.1 = proposed_hi;
+                continue;
+            }
+            if lo <= last.1 {
+                let next_lo = last.1 + 1;
+                if pos > last.1 && next_lo <= hi {
+                    intervals.push((next_lo, hi));
+                }
                 continue;
             }
         }
@@ -354,5 +364,49 @@ mod tests {
 
         let kw = extract_search_keywords("Adicione que o Gabriel falou sobre migração", 8);
         assert_eq!(kw, "Gabriel migração");
+    }
+
+    #[test]
+    fn dense_matches_do_not_merge_past_max_window_blocks() {
+        let mut content = String::new();
+        for idx in 1..=30 {
+            let start = format!("00:{:02}:00,000", idx - 1);
+            let end = format!("00:{:02}:05,000", idx - 1);
+            content.push_str(&format!("{idx}\n{start} --> {end}\narquitetura bloco {idx}\n\n"));
+        }
+        let path = std::env::temp_dir().join("clerk_dense_match_test.srt");
+        fs::write(&path, content).unwrap();
+
+        let windows = search_srt_file(&path.to_string_lossy(), "arquitetura", 1, 6);
+        let _ = fs::remove_file(&path);
+
+        assert!(!windows.is_empty());
+        for (_, _, _, indices) in &windows {
+            assert!(
+                indices.len() <= MAX_MERGED_WINDOW_BLOCKS,
+                "window had {} blocks, expected <= {MAX_MERGED_WINDOW_BLOCKS}",
+                indices.len()
+            );
+        }
+    }
+
+    #[test]
+    fn exact_max_window_hit_run_does_not_emit_phantom_trailing_window() {
+        let mut content = String::new();
+        for idx in 1..=8 {
+            let start = format!("00:{:02}:00,000", idx - 1);
+            let end = format!("00:{:02}:05,000", idx - 1);
+            content.push_str(&format!("{idx}\n{start} --> {end}\narquitetura bloco {idx}\n\n"));
+        }
+        content.push_str("9\n00:08:00,000 --> 00:08:05,000\nencerramento sem termo\n\n");
+
+        let path = std::env::temp_dir().join("clerk_phantom_window_test.srt");
+        fs::write(&path, content).unwrap();
+
+        let windows = search_srt_file(&path.to_string_lossy(), "arquitetura", 1, 6);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].3, vec![1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

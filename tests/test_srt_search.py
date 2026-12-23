@@ -128,3 +128,15 @@ def test_extract_search_keywords_filters_stopwords_and_keeps_entities() -> None:
     assert "migração" in keywords
     assert "banco" in keywords
     assert "que" not in keywords.split()
+
+
+def test_search_srt_file_caps_dense_merged_windows(tmp_path: Path) -> None:
+    lines: list[str] = []
+    for idx in range(1, 31):
+        lines.append(f"{idx}\n00:{idx - 1:02d}:00,000 --> 00:{idx - 1:02d}:05,000\narquitetura bloco {idx}\n")
+    srt_file = tmp_path / "dense.srt"
+    srt_file.write_text("\n".join(lines), encoding="utf-8")
+
+    matches = search_srt_file(srt_file, "arquitetura", window=1, max_results=6)
+    assert matches
+    assert all(len(win.matched_indices) <= 8 for win in matches)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ import pytest
 from clerk.backends.base import ChatResponse
 from clerk.context import MeetingContext
 from clerk.interactive import (
+    MAX_REFINE_SRT_EXCERPT_CHARS,
     build_section_refinement_prompt,
     build_unified_diff,
     is_small_cpu_model,
@@ -18,6 +20,7 @@ from clerk.interactive import (
     resolve_companion_srt,
     run_interactive_session,
 )
+from clerk.srt_search import SrtMatchWindow
 
 SAMPLE_ATA = """## Contexto
 * Reunião de alinhamento do projeto.
@@ -217,3 +220,145 @@ def test_regenerate_ata_with_caller_owned_backend_does_not_cleanup(tmp_path: Pat
 
     assert "Kubernetes" in result
     assert backend.cleaned_up is False
+
+
+def test_build_section_refinement_prompt_budgets_large_srt_excerpts() -> None:
+    matches = [
+        SrtMatchWindow(
+            start_time=f"00:{i:02d}:00",
+            end_time=f"00:{i:02d}:30",
+            text="Discussão detalhada sobre arquitetura. " * 60,
+            matched_indices=(i,),
+        )
+        for i in range(1, 10)
+    ]
+    prompt = build_section_refinement_prompt(
+        "Pauta e discussões",
+        ["Item existente."],
+        "Adicionar detalhes de arquitetura",
+        language="pt",
+        srt_matches=matches,
+    )
+    start = prompt.index("<<<SRT_EXCERPTS>>>\n") + len("<<<SRT_EXCERPTS>>>\n")
+    end = prompt.index("\n<<<END SRT_EXCERPTS>>>")
+    excerpts_body = prompt[start:end]
+    assert len(excerpts_body) <= MAX_REFINE_SRT_EXCERPT_CHARS
+
+
+def test_run_interactive_session_suppresses_logging_during_tui(tmp_path: Path) -> None:
+    ata = tmp_path / "call_ata.md"
+    ata.write_text(SAMPLE_ATA, encoding="utf-8")
+    backend = FakeBackend([])
+    observed_disable_levels: list[int] = []
+
+    def fake_run_tui(*_args: object) -> None:
+        observed_disable_levels.append(logging.root.manager.disable)
+
+    prev_disable = logging.root.manager.disable
+    with (
+        patch("clerk.interactive.sys.stdin.isatty", return_value=True),
+        patch("clerk.interactive.sys.stdout.isatty", return_value=True),
+        patch("clerk.interactive._core.run_tui", side_effect=fake_run_tui),
+    ):
+        run_interactive_session(ata, None, backend=backend)
+
+    assert observed_disable_levels == [logging.CRITICAL]
+    assert logging.root.manager.disable == prev_disable
+
+
+def test_refine_single_section_skips_srt_excerpts_for_pure_removal(tmp_path: Path) -> None:
+    srt_path = tmp_path / "meeting_transcript.srt"
+    srt_path.write_text(
+        "1\n00:00:01,000 --> 00:00:05,000\nA arquitetura hexagonal foi aprovada e discutimos hand-offs.\n",
+        encoding="utf-8",
+    )
+    backend = FakeBackend(["* Discussão sobre migração de banco de dados.", "* Novo item adicionado."])
+
+    refine_single_section(
+        "Pauta e discussões",
+        "remova as mencoes da arquitetura hexagonal foi aprovada",
+        SAMPLE_ATA,
+        srt_path=srt_path,
+        context=MeetingContext(),
+        backend=backend,
+        language="pt",
+    )
+    assert "<<<SRT_EXCERPTS>>>" not in backend.prompts[0]
+
+    refine_single_section(
+        "Pauta e discussões",
+        "remova hand-offs e adicione detalhes da arquitetura hexagonal",
+        SAMPLE_ATA,
+        srt_path=srt_path,
+        context=MeetingContext(),
+        backend=backend,
+        language="pt",
+    )
+    assert "<<<SRT_EXCERPTS>>>" in backend.prompts[1]
+
+
+def test_build_section_refinement_prompt_prioritizes_removal_instructions() -> None:
+    for is_small in (True, False):
+        prompt = build_section_refinement_prompt(
+            "Pauta e discussões",
+            ["Foi mencionado que a aprovação da arquitetura Hexagonal já foi obtida."],
+            "remova as mencoes da arquitetura hexagonal foi aprovada",
+            language="pt",
+            is_small_model=is_small,
+        )
+        assert "Follow <<<INSTRUCTION>>> as your top priority" in prompt
+        assert "REMOVE" in prompt
+        assert "paraphrases" in prompt
+
+
+def test_build_section_refinement_prompt_includes_rewrite_rules() -> None:
+    for is_small in (True, False):
+        prompt = build_section_refinement_prompt(
+            "Decisões",
+            ["Foi alinhado que a discussão deve continuar."],
+            "reescreva porque está ambíguo",
+            language="pt",
+            is_small_model=is_small,
+        )
+        assert "REWRITE" in prompt
+        assert "CLARIFY" in prompt
+
+
+def test_refine_single_section_explicit_empty_marker_clears_section() -> None:
+    backend = FakeBackend(["* Nenhuma registrada."])
+    res = refine_single_section(
+        "Pauta e discussões",
+        "remova tudo dessa seção",
+        SAMPLE_ATA,
+        srt_path=None,
+        context=MeetingContext(),
+        backend=backend,
+    )
+    assert res.changed is True
+    assert "## Pauta e discussões\n* Nenhuma registrada." in res.updated_ata
+
+
+def test_refine_single_section_keeps_srt_excerpts_for_false_positive_and_mixed_prompts(tmp_path: Path) -> None:
+    srt_path = tmp_path / "meeting_transcript.srt"
+    srt_path.write_text(
+        "1\n00:00:01,000 --> 00:00:05,000\nSessão tira-dúvidas sobre dropdown, acesso exclusivo e prazo.\n",
+        encoding="utf-8",
+    )
+    instructions = [
+        "Explique melhor a sessão de tira-dúvidas sobre API",
+        "Corrija os detalhes do componente dropdown",
+        "Detalhe o acesso exclusivo para admins",
+        "remova o prazo antigo e substitua pela data correta",
+    ]
+    backend = FakeBackend(["* Atualizado."] * len(instructions))
+    for idx, instruction in enumerate(instructions):
+        refine_single_section(
+            "Pauta e discussões",
+            instruction,
+            SAMPLE_ATA,
+            srt_path=srt_path,
+            context=MeetingContext(),
+            backend=backend,
+            language="pt",
+        )
+        assert "<<<SRT_EXCERPTS>>>" in backend.prompts[idx], f"SRT excerpts skipped for: {instruction}"
