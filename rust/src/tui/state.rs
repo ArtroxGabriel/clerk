@@ -41,6 +41,7 @@ pub struct FixTermState {
     pub preview_srt_hits: usize,
     pub preview_samples: Vec<String>,
     pub preview_error: Option<String>,
+    pub cached_srt_text: Option<String>,
 }
 
 impl Default for FixTermState {
@@ -56,6 +57,7 @@ impl Default for FixTermState {
             preview_srt_hits: 0,
             preview_samples: Vec::new(),
             preview_error: None,
+            cached_srt_text: None,
         }
     }
 }
@@ -117,6 +119,8 @@ pub enum Modal {
 pub enum Action {
     None,
     Quit,
+    OpenFixTerm,
+    PrepareConsolidate,
     PreviewFixTerm,
     ApplyFixTerm {
         wrong: String,
@@ -147,13 +151,24 @@ pub enum Action {
     CopyToClipboard(String),
 }
 
+pub struct TuiInit {
+    pub summary_path: PathBuf,
+    pub srt_path: Option<PathBuf>,
+    pub context_path: PathBuf,
+    pub llm_model: String,
+    pub is_video: bool,
+    pub is_small_model: bool,
+    pub initial_ata: String,
+    pub context: MeetingContextJson,
+}
+
 pub struct AppState {
     pub summary_path: PathBuf,
     pub srt_path: Option<PathBuf>,
     pub context_path: PathBuf,
     pub llm_model: String,
     pub is_video: bool,
-    pub is_gpu: bool,
+    pub is_small_model: bool,
     pub initial_ata: String,
     pub current_ata: String,
     pub context: MeetingContextJson,
@@ -168,26 +183,17 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(
-        summary_path: PathBuf,
-        srt_path: Option<PathBuf>,
-        context_path: PathBuf,
-        llm_model: String,
-        is_video: bool,
-        is_gpu: bool,
-        initial_ata: String,
-        context: MeetingContextJson,
-    ) -> Self {
+    pub fn new(init: TuiInit) -> Self {
         Self {
-            summary_path,
-            srt_path,
-            context_path,
-            llm_model,
-            is_video,
-            is_gpu,
-            current_ata: initial_ata.clone(),
-            initial_ata,
-            context,
+            summary_path: init.summary_path,
+            srt_path: init.srt_path,
+            context_path: init.context_path,
+            llm_model: init.llm_model,
+            is_video: init.is_video,
+            is_small_model: init.is_small_model,
+            current_ata: init.initial_ata.clone(),
+            initial_ata: init.initial_ata,
+            context: init.context,
             undo_stack: Vec::new(),
             ata_scroll: 0,
             busy: false,
@@ -268,31 +274,10 @@ impl AppState {
 
     fn handle_main_key(&mut self, key: KeyEvent, half_page: u16) -> Action {
         let max_scroll = self.current_ata.lines().count().saturating_sub(1) as u16;
+        if apply_vim_scroll(&mut self.ata_scroll, key, half_page, max_scroll) {
+            return Action::None;
+        }
         match (key.code, key.modifiers) {
-            (KeyCode::Char('j') | KeyCode::Down, KeyModifiers::NONE) => {
-                self.ata_scroll = (self.ata_scroll + 1).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('k') | KeyCode::Up, KeyModifiers::NONE) => {
-                self.ata_scroll = self.ata_scroll.saturating_sub(1);
-                Action::None
-            }
-            (KeyCode::Char('d'), KeyModifiers::CONTROL) | (KeyCode::PageDown, _) => {
-                self.ata_scroll = (self.ata_scroll + half_page).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('u'), KeyModifiers::CONTROL) | (KeyCode::PageUp, _) => {
-                self.ata_scroll = self.ata_scroll.saturating_sub(half_page);
-                Action::None
-            }
-            (KeyCode::Char('g'), KeyModifiers::NONE) | (KeyCode::Home, _) => {
-                self.ata_scroll = 0;
-                Action::None
-            }
-            (KeyCode::Char('G'), _) | (KeyCode::End, _) => {
-                self.ata_scroll = max_scroll;
-                Action::None
-            }
             (KeyCode::Char('q'), KeyModifiers::NONE) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => {
                 if self.busy {
                     self.status = "Wait for the current LLM request to finish before quitting.".to_string();
@@ -305,10 +290,7 @@ impl AppState {
                 self.status = "LLM request in progress — please wait...".to_string();
                 Action::None
             }
-            (KeyCode::Char('f'), KeyModifiers::NONE) => {
-                self.modal = Modal::FixTerm(FixTermState::default());
-                Action::None
-            }
+            (KeyCode::Char('f'), KeyModifiers::NONE) => Action::OpenFixTerm,
             (KeyCode::Char('c'), KeyModifiers::NONE) => {
                 self.modal = Modal::Context(ContextModalState {
                     participants: self.context.participants.join(", "),
@@ -318,19 +300,7 @@ impl AppState {
                 });
                 Action::None
             }
-            (KeyCode::Char('C'), _) => {
-                let files = super::io::find_consolidatable_files(
-                    &self.summary_path,
-                    self.srt_path.as_deref(),
-                );
-                if files.is_empty() {
-                    self.set_status("No temporary/backup files to clean up.");
-                } else {
-                    self.pending_consolidate_files = files.clone();
-                    self.modal = Modal::Consolidate(ConsolidateModalState { files });
-                }
-                Action::None
-            }
+            (KeyCode::Char('C'), _) => Action::PrepareConsolidate,
             (KeyCode::Char('r'), KeyModifiers::NONE) => {
                 self.modal = Modal::RefineSection(RefineSectionState {
                     section_idx: 0,
@@ -340,7 +310,7 @@ impl AppState {
                 Action::None
             }
             (KeyCode::Char('R'), _) => {
-                if self.srt_path.as_ref().is_some_and(|p| p.is_file()) {
+                if self.srt_path.is_some() {
                     self.modal = Modal::RegenerateConfirm;
                 } else {
                     self.set_status("Full re-generation requires a companion .srt file.");
@@ -348,7 +318,7 @@ impl AppState {
                 Action::None
             }
             (KeyCode::Char('s') | KeyCode::Char('/'), KeyModifiers::NONE) => {
-                if self.srt_path.as_ref().is_some_and(|p| p.is_file()) {
+                if self.srt_path.is_some() {
                     self.modal = Modal::SearchSrt(SearchSrtState {
                         query: String::new(),
                         results: Vec::new(),
@@ -627,6 +597,9 @@ impl AppState {
                 _ => Action::None,
             }
         } else {
+            if apply_vim_scroll(&mut st.scroll, key, half_page, max_scroll) {
+                return Action::None;
+            }
             match (key.code, key.modifiers) {
                 (KeyCode::Esc | KeyCode::Char('q'), _) => {
                     self.modal = Modal::None;
@@ -634,30 +607,6 @@ impl AppState {
                 }
                 (KeyCode::Char('/') | KeyCode::Tab, _) => {
                     st.input_focused = true;
-                    Action::None
-                }
-                (KeyCode::Char('j') | KeyCode::Down, _) => {
-                    st.scroll = (st.scroll + 1).min(max_scroll);
-                    Action::None
-                }
-                (KeyCode::Char('k') | KeyCode::Up, _) => {
-                    st.scroll = st.scroll.saturating_sub(1);
-                    Action::None
-                }
-                (KeyCode::Char('d'), KeyModifiers::CONTROL) => {
-                    st.scroll = (st.scroll + half_page).min(max_scroll);
-                    Action::None
-                }
-                (KeyCode::Char('u'), KeyModifiers::CONTROL) => {
-                    st.scroll = st.scroll.saturating_sub(half_page);
-                    Action::None
-                }
-                (KeyCode::Char('g'), KeyModifiers::NONE) => {
-                    st.scroll = 0;
-                    Action::None
-                }
-                (KeyCode::Char('G'), _) => {
-                    st.scroll = max_scroll;
                     Action::None
                 }
                 _ => Action::None,
@@ -670,6 +619,9 @@ impl AppState {
             return Action::None;
         };
         let max_scroll = st.diff_text.lines().count().saturating_sub(1) as u16;
+        if apply_vim_scroll(&mut st.scroll, key, half_page, max_scroll) {
+            return Action::None;
+        }
         match (key.code, key.modifiers) {
             (KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('n'), _) => {
                 self.modal = Modal::None;
@@ -683,30 +635,6 @@ impl AppState {
                     proposed_ata: proposed,
                     description: desc,
                 }
-            }
-            (KeyCode::Char('j') | KeyCode::Down, _) => {
-                st.scroll = (st.scroll + 1).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('k') | KeyCode::Up, _) => {
-                st.scroll = st.scroll.saturating_sub(1);
-                Action::None
-            }
-            (KeyCode::Char('d'), KeyModifiers::CONTROL) => {
-                st.scroll = (st.scroll + half_page).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('u'), KeyModifiers::CONTROL) => {
-                st.scroll = st.scroll.saturating_sub(half_page);
-                Action::None
-            }
-            (KeyCode::Char('g'), KeyModifiers::NONE) => {
-                st.scroll = 0;
-                Action::None
-            }
-            (KeyCode::Char('G'), _) => {
-                st.scroll = max_scroll;
-                Action::None
             }
             _ => Action::None,
         }
@@ -733,6 +661,9 @@ impl AppState {
             .saturating_add(hint_lines)
             .saturating_add(notice_lines)
             .saturating_sub(1) as u16;
+        if apply_vim_scroll(&mut st.scroll, key, half_page, max_scroll) {
+            return Action::None;
+        }
         match (key.code, key.modifiers) {
             (KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q'), _) => {
                 self.modal = Modal::None;
@@ -746,31 +677,42 @@ impl AppState {
                 }
                 Action::CopyToClipboard(payload)
             }
-            (KeyCode::Char('j') | KeyCode::Down, _) => {
-                st.scroll = (st.scroll + 1).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('k') | KeyCode::Up, _) => {
-                st.scroll = st.scroll.saturating_sub(1);
-                Action::None
-            }
-            (KeyCode::Char('d'), KeyModifiers::CONTROL) | (KeyCode::PageDown, _) => {
-                st.scroll = (st.scroll + half_page).min(max_scroll);
-                Action::None
-            }
-            (KeyCode::Char('u'), KeyModifiers::CONTROL) | (KeyCode::PageUp, _) => {
-                st.scroll = st.scroll.saturating_sub(half_page);
-                Action::None
-            }
-            (KeyCode::Char('g'), KeyModifiers::NONE) | (KeyCode::Home, _) => {
-                st.scroll = 0;
-                Action::None
-            }
-            (KeyCode::Char('G'), _) | (KeyCode::End, _) => {
-                st.scroll = max_scroll;
-                Action::None
-            }
             _ => Action::None,
         }
+    }
+}
+
+pub(crate) fn apply_vim_scroll(
+    scroll: &mut u16,
+    key: KeyEvent,
+    half_page: u16,
+    max_scroll: u16,
+) -> bool {
+    match (key.code, key.modifiers) {
+        (KeyCode::Char('j') | KeyCode::Down, KeyModifiers::NONE) => {
+            *scroll = (*scroll + 1).min(max_scroll);
+            true
+        }
+        (KeyCode::Char('k') | KeyCode::Up, KeyModifiers::NONE) => {
+            *scroll = scroll.saturating_sub(1);
+            true
+        }
+        (KeyCode::Char('d'), KeyModifiers::CONTROL) | (KeyCode::PageDown, _) => {
+            *scroll = (*scroll + half_page).min(max_scroll);
+            true
+        }
+        (KeyCode::Char('u'), KeyModifiers::CONTROL) | (KeyCode::PageUp, _) => {
+            *scroll = scroll.saturating_sub(half_page);
+            true
+        }
+        (KeyCode::Char('g'), KeyModifiers::NONE) | (KeyCode::Home, _) => {
+            *scroll = 0;
+            true
+        }
+        (KeyCode::Char('G'), _) | (KeyCode::End, _) => {
+            *scroll = max_scroll;
+            true
+        }
+        _ => false,
     }
 }

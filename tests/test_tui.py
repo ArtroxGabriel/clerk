@@ -27,37 +27,19 @@ def test_run_interactive_session_wires_callbacks_and_cleans_up(tmp_path: Path) -
         ctx_p: str,
         llm_model: str,
         is_video: bool,
-        is_gpu: bool,
+        is_small_model: bool,
         on_refine_section,
         on_regenerate,
-        on_preview_replace,
-        on_apply_replace,
     ) -> None:
         captured["summary_p"] = summary_p
         captured["srt_p"] = srt_p
         captured["ctx_p"] = ctx_p
         captured["llm_model"] = llm_model
         captured["is_video"] = is_video
-        captured["is_gpu"] = is_gpu
-
-        # Exercise preview + apply replace callbacks (including invalid regex handling)
-        ata_hits, srt_hits, samples, err = on_preview_replace("Kubernets", "Kubernetes", SAMPLE_ATA, SAMPLE_SRT, False, True, False)
-        assert ata_hits == 1
-        assert srt_hits == 1
-        assert err is None
-        assert len(samples) >= 1
-
-        _, _, _, bad_err = on_preview_replace("[unclosed", "x", SAMPLE_ATA, None, False, False, True)
-        assert bad_err is not None
-
-        a_hits, s_hits, backup_created, updated = on_apply_replace("Kubernets", "Kubernetes", False, True, False)
-        assert a_hits == 1
-        assert s_hits == 1
-        assert backup_created is True
-        assert "Kubernetes" in updated
+        captured["is_small_model"] = is_small_model
 
         # Exercise section refinement & regenerate callbacks
-        refined = on_refine_section(updated, "Contexto", "Atualize o contexto")
+        refined = on_refine_section(SAMPLE_ATA, "Contexto", "Atualize o contexto")
         assert "Kubernetes" in refined
 
         with patch("clerk.interactive.regenerate_ata_with_context", return_value="## Contexto\n* Regerado.\n") as mock_regen:
@@ -82,6 +64,7 @@ def test_run_interactive_session_wires_callbacks_and_cleans_up(tmp_path: Path) -
 
     assert captured["summary_p"] == str(ata_path)
     assert captured["srt_p"] == str(srt_path)
+    assert captured["is_small_model"] is False
     mock_backend.cleanup.assert_called_once()
 
 

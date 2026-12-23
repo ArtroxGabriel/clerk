@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import difflib
 import json
 import logging
 import re
@@ -13,11 +12,11 @@ from pathlib import Path
 from clerk import _core
 
 from .backends import DEFAULT_LLM_MODEL, LLMBackend, OllamaBackend, get_backend
+from .config import is_small_cpu_model
 from .context import (
     MeetingContext,
-    apply_term_replacement,
+    base_stem,
     load_meeting_context,
-    preview_term_replacement,
     resolve_context_path,
     save_meeting_context,
 )
@@ -34,7 +33,6 @@ from .ui import step_spinner
 
 logger = logging.getLogger(__name__)
 
-_GPU_MODEL_HINTS = ("llama3", "qwen", "gemma", "gpu", "cuda", "4b", "7b", "8b", "14b", "32b")
 MAX_REFINE_SRT_EXCERPT_CHARS = 4500
 MAX_SINGLE_EXCERPT_CHARS = 1200
 
@@ -125,29 +123,14 @@ class SectionRefinementResult:
     srt_matches: tuple[SrtMatchWindow, ...] = ()
 
 
-def is_small_cpu_model(model_name: str, is_gpu: bool = False) -> bool:
-    """Returns True when running on a small CPU-tier LLM model."""
-    if is_gpu:
-        return False
-    lower_m = model_name.lower()
-    return not any(hint in lower_m for hint in _GPU_MODEL_HINTS)
-
-
-def _strip_summary_suffix(stem: str) -> str:
-    for suffix in ("_ata", "_resume"):
-        if stem.endswith(suffix) and len(stem) > len(suffix):
-            return stem[: -len(suffix)]
-    return stem
-
-
 def resolve_companion_srt(summary_path: Path, explicit_srt: Path | None = None) -> Path | None:
     """Resolves the companion .srt transcript file for an existing summary markdown file."""
     if explicit_srt is not None and explicit_srt.exists():
         return explicit_srt
 
     parent = summary_path.parent
-    base_stem = _strip_summary_suffix(summary_path.stem)
-    meta_path = parent / f"{base_stem}_metadata.json"
+    stem = base_stem(summary_path.stem)
+    meta_path = parent / f"{stem}_metadata.json"
 
     if meta_path.exists():
         try:
@@ -158,7 +141,7 @@ def resolve_companion_srt(summary_path: Path, explicit_srt: Path | None = None) 
         except Exception:
             pass
 
-    for candidate in (parent / f"{base_stem}_transcript.srt", parent / f"{base_stem}.srt"):
+    for candidate in (parent / f"{stem}_transcript.srt", parent / f"{stem}.srt"):
         if candidate.exists():
             return candidate
     logger.warning("No companion .srt file found for %s; running in Ata-only mode.", summary_path)
@@ -335,20 +318,6 @@ def regenerate_ata_with_context(
     )
 
 
-def build_unified_diff(old_text: str, new_text: str, filename: str = "ata.md") -> str:
-    """Builds a unified diff string comparing two versions of the Ata."""
-    diff_lines = list(
-        difflib.unified_diff(
-            old_text.splitlines(),
-            new_text.splitlines(),
-            fromfile=f"{filename} (current)",
-            tofile=f"{filename} (proposed)",
-            lineterm="",
-        )
-    )
-    return "\n".join(diff_lines)
-
-
 def run_interactive_session(
     summary_path: Path,
     srt_path: Path | None,
@@ -408,51 +377,6 @@ def run_interactive_session(
             backend=active_backend,
         )
 
-    def _on_preview_replace(
-        wrong: str,
-        right: str,
-        ata_text: str,
-        srt_text: str | None,
-        case_sensitive: bool,
-        whole_word: bool,
-        use_regex: bool,
-    ) -> tuple[int, int, list[str], str | None]:
-        try:
-            preview = preview_term_replacement(
-                wrong=wrong,
-                right=right,
-                ata_text=ata_text,
-                srt_text=srt_text,
-                case_sensitive=case_sensitive,
-                whole_word=whole_word,
-                use_regex=use_regex,
-            )
-            return preview.ata_matches, preview.srt_matches, list(preview.sample_lines), None
-        except re.error as exc:
-            return 0, 0, [], str(exc)
-
-    def _on_apply_replace(
-        wrong: str,
-        right: str,
-        case_sensitive: bool,
-        whole_word: bool,
-        use_regex: bool,
-    ) -> tuple[int, int, bool, str]:
-        latest_ctx = load_meeting_context(context_path)
-        res = apply_term_replacement(
-            wrong,
-            right,
-            summary_path=summary_path,
-            srt_path=srt_path,
-            context=latest_ctx,
-            context_path=context_path,
-            case_sensitive=case_sensitive,
-            whole_word=whole_word,
-            use_regex=use_regex,
-        )
-        updated_ata = summary_path.read_text(encoding="utf-8")
-        return res.ata_matches, res.srt_matches, res.backup_path is not None, updated_ata
-
     try:
         with _suppress_console_logging():
             _core.run_tui(
@@ -461,11 +385,9 @@ def run_interactive_session(
                 str(context_path),
                 llm_model,
                 is_video,
-                is_gpu,
+                is_small_cpu_model(llm_model, is_gpu=is_gpu),
                 _on_refine_section,
                 _on_regenerate,
-                _on_preview_replace,
-                _on_apply_replace,
             )
     finally:
         if llm_used:

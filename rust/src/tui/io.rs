@@ -4,8 +4,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use regex::{NoExpand, Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use similar::TextDiff;
+
+use crate::text::{MEETING_SECTIONS, VIDEO_SECTIONS};
 
 const SUMMARY_SUFFIXES: &[&str] = &["_ata", "_resume", "_transcript"];
 
@@ -21,26 +24,26 @@ pub struct MeetingContextJson {
     pub replacements: BTreeMap<String, String>,
 }
 
-impl MeetingContextJson {
-    pub fn is_empty(&self) -> bool {
-        self.participants.is_empty()
-            && self.background.trim().is_empty()
-            && self.glossary.is_empty()
-            && self.replacements.is_empty()
-    }
-}
-
 pub fn parse_csv_items(raw: &str) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
-    for part in raw.split([',', ';', '\n']) {
-        let trimmed = part.trim();
-        if trimmed.is_empty() {
+    for line in raw.lines() {
+        let stripped = line.trim();
+        if stripped.is_empty() || stripped.starts_with('#') {
             continue;
         }
-        let key = trimmed.to_lowercase();
-        if seen.insert(key) {
-            out.push(trimmed.to_string());
+        for part in stripped.split([',', ';']) {
+            let trimmed = part
+                .trim()
+                .trim_start_matches(['-', '*', '•', ' '])
+                .trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let key = trimmed.to_lowercase();
+            if seen.insert(key) {
+                out.push(trimmed.to_string());
+            }
         }
     }
     out
@@ -64,7 +67,9 @@ pub fn save_context(path: &Path, ctx: &MeetingContextJson) -> std::io::Result<()
 pub fn base_stem(path: &Path) -> String {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     for suffix in SUMMARY_SUFFIXES {
-        if let Some(stripped) = stem.strip_suffix(suffix) {
+        if let Some(stripped) = stem.strip_suffix(suffix)
+            && !stripped.is_empty()
+        {
             return stripped.to_string();
         }
     }
@@ -81,8 +86,9 @@ pub fn find_consolidatable_files(
     let stem = base_stem(summary_path);
     let mut candidates = vec![
         parent.join(format!("{stem}_normalized.wav")),
-        parent.join(format!("{stem}_context.json")),
         parent.join(format!("{stem}_transcript.srt.orig")),
+        parent.join(format!("{stem}.srt.orig")),
+        parent.join(format!("{stem}_context.json")),
     ];
     if let Some(srt) = srt_path {
         let orig = PathBuf::from(format!("{}.orig", srt.display()));
@@ -134,33 +140,210 @@ pub fn build_unified_diff(old_text: &str, new_text: &str, filename: &str) -> Str
     udiff.to_string()
 }
 
-pub fn is_small_cpu_model(llm_model: &str, is_gpu: bool) -> bool {
-    if is_gpu {
-        return false;
-    }
-    let lower = llm_model.to_lowercase();
-    ["1.2b", "1b", "1.5b", "2b", "3b", "lfm2.5", "tiny", "mini"]
-        .iter()
-        .any(|token| lower.contains(token))
-}
-
 pub fn section_names(is_video: bool) -> &'static [&'static str] {
     if is_video {
-        &[
-            "Resumo geral",
-            "Principais tópicos",
-            "Momentos importantes",
-            "Conclusões ou mensagens finais",
-        ]
+        VIDEO_SECTIONS
     } else {
-        &[
-            "Contexto",
-            "Pauta e discussões",
-            "Decisões",
-            "Encaminhamentos",
-            "Pendências",
-        ]
+        MEETING_SECTIONS
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermPreview {
+    pub ata_hits: usize,
+    pub srt_hits: usize,
+    pub samples: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermApplyResult {
+    pub ata_hits: usize,
+    pub srt_hits: usize,
+    pub backup_created: bool,
+    pub updated_ata: String,
+}
+
+fn build_term_regex(
+    wrong: &str,
+    match_case: bool,
+    whole_word: bool,
+    use_regex: bool,
+) -> Result<Regex, String> {
+    let body = if use_regex {
+        wrong.to_string()
+    } else {
+        regex::escape(wrong)
+    };
+    let pattern = if whole_word {
+        if use_regex {
+            format!(r"\b(?:{body})\b")
+        } else {
+            let lead = if wrong
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            {
+                r"\b"
+            } else {
+                ""
+            };
+            let trail = if wrong
+                .chars()
+                .last()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            {
+                r"\b"
+            } else {
+                ""
+            };
+            format!("{lead}{body}{trail}")
+        }
+    } else {
+        body
+    };
+    RegexBuilder::new(&pattern)
+        .case_insensitive(!match_case)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub fn preview_term_replacement(
+    wrong: &str,
+    right: &str,
+    ata_text: &str,
+    srt_text: Option<&str>,
+    match_case: bool,
+    whole_word: bool,
+    use_regex: bool,
+) -> Result<TermPreview, String> {
+    let clean_wrong = if use_regex { wrong } else { wrong.trim() };
+    let clean_right = if use_regex { right } else { right.trim() };
+    if clean_wrong.is_empty() || clean_right.is_empty() {
+        return Ok(TermPreview {
+            ata_hits: 0,
+            srt_hits: 0,
+            samples: Vec::new(),
+        });
+    }
+    let re = build_term_regex(clean_wrong, match_case, whole_word, use_regex)?;
+    let ata_hits = re.find_iter(ata_text).count();
+    let srt_hits = srt_text
+        .map(|s| re.find_iter(s).count())
+        .unwrap_or(0);
+
+    let mut samples: Vec<String> = Vec::new();
+    const MAX_SAMPLES: usize = 5;
+    for (label, blob) in [("Ata", ata_text), ("SRT", srt_text.unwrap_or(""))] {
+        for line in blob.lines() {
+            if samples.len() >= MAX_SAMPLES {
+                break;
+            }
+            if re.is_match(line) {
+                samples.push(format!("[{label}] {}", line.trim()));
+            }
+        }
+    }
+    Ok(TermPreview {
+        ata_hits,
+        srt_hits,
+        samples,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn apply_term_replacement(
+    wrong: &str,
+    right: &str,
+    summary_path: &Path,
+    srt_path: Option<&Path>,
+    context: &mut MeetingContextJson,
+    context_path: &Path,
+    match_case: bool,
+    whole_word: bool,
+    use_regex: bool,
+) -> Result<TermApplyResult, String> {
+    let clean_wrong = if use_regex { wrong } else { wrong.trim() };
+    let clean_right = if use_regex { right } else { right.trim() };
+    let ata_text = fs::read_to_string(summary_path)
+        .map_err(|e| format!("Failed to read summary file: {e}"))?;
+    if clean_wrong.is_empty()
+        || clean_right.is_empty()
+        || (!use_regex && clean_wrong == clean_right)
+    {
+        return Ok(TermApplyResult {
+            ata_hits: 0,
+            srt_hits: 0,
+            backup_created: false,
+            updated_ata: ata_text,
+        });
+    }
+
+    let re = build_term_regex(clean_wrong, match_case, whole_word, use_regex)?;
+    let ata_hits = re.find_iter(&ata_text).count();
+    let updated_ata = if ata_hits > 0 {
+        if use_regex {
+            re.replace_all(&ata_text, clean_right).into_owned()
+        } else {
+            re.replace_all(&ata_text, NoExpand(clean_right)).into_owned()
+        }
+    } else {
+        ata_text
+    };
+
+    let mut srt_hits = 0usize;
+    let mut backup_created = false;
+    if let Some(srt_p) = srt_path
+        && srt_p.is_file()
+    {
+        let srt_text = fs::read_to_string(srt_p)
+            .map_err(|e| format!("Failed to read SRT file: {e}"))?;
+        srt_hits = re.find_iter(&srt_text).count();
+        if srt_hits > 0 {
+            let candidate_srt = if use_regex {
+                re.replace_all(&srt_text, clean_right).into_owned()
+            } else {
+                re.replace_all(&srt_text, NoExpand(clean_right)).into_owned()
+            };
+            let orig_backup = PathBuf::from(format!("{}.orig", srt_p.display()));
+            if !orig_backup.exists() {
+                fs::copy(srt_p, &orig_backup)
+                    .map_err(|e| format!("Failed to create SRT backup: {e}"))?;
+                backup_created = true;
+            }
+            fs::write(srt_p, candidate_srt)
+                .map_err(|e| format!("Failed to write SRT file: {e}"))?;
+        }
+    }
+
+    if ata_hits > 0 {
+        fs::write(summary_path, &updated_ata)
+            .map_err(|e| format!("Failed to write summary file: {e}"))?;
+    }
+
+    if (ata_hits > 0 || srt_hits > 0) && !use_regex && clean_wrong != clean_right {
+        let mut next_ctx = context.clone();
+        next_ctx
+            .replacements
+            .insert(clean_wrong.to_string(), clean_right.to_string());
+        let right_lower = clean_right.to_lowercase();
+        if !next_ctx
+            .glossary
+            .iter()
+            .any(|g| g.to_lowercase() == right_lower)
+        {
+            next_ctx.glossary.push(clean_right.to_string());
+        }
+        save_context(context_path, &next_ctx)
+            .map_err(|e| format!("Failed to save context file: {e}"))?;
+        *context = next_ctx;
+    }
+
+    Ok(TermApplyResult {
+        ata_hits,
+        srt_hits,
+        backup_created,
+        updated_ata,
+    })
 }
 
 pub fn format_error_for_modal(raw: &str) -> (String, Option<String>) {

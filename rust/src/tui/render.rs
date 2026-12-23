@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use similar::{ChangeTag, TextDiff};
 
-use super::io::{format_bytes, is_small_cpu_model, section_names};
+use super::io::{format_bytes, section_names};
 use super::state::{
     AppState, ConsolidateModalState, ContextModalState, DiffModalState, ErrorModalState,
     FixTermState, Modal, RefineSectionState, SearchSrtState, StatusLevel,
@@ -156,7 +156,7 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, state: &AppState) {
         )),
     ];
 
-    if is_small_cpu_model(&state.llm_model, state.is_gpu) {
+    if state.is_small_model {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             "Tip: Small CPU model active — prefer [f] Fix Term for spelling.",

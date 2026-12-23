@@ -25,15 +25,7 @@ def run_tui(
     context_path: str,
     llm_model: str,
     is_video: bool,
-    is_gpu: bool,
+    is_small_model: bool,
     on_refine_section: Callable[[str, str, str], str],
     on_regenerate: Callable[[], str],
-    on_preview_replace: Callable[
-        [str, str, str, str | None, bool, bool, bool],
-        tuple[int, int, list[str], str | None],
-    ],
-    on_apply_replace: Callable[
-        [str, str, bool, bool, bool],
-        tuple[int, int, bool, str],
-    ],
 ) -> None: ...

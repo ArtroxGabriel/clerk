@@ -7,12 +7,10 @@ from unittest.mock import patch
 
 import pytest
 
-from clerk.backends.base import ChatResponse
 from clerk.context import MeetingContext
 from clerk.interactive import (
     MAX_REFINE_SRT_EXCERPT_CHARS,
     build_section_refinement_prompt,
-    build_unified_diff,
     is_small_cpu_model,
     refine_single_section,
     regenerate_ata_with_context,
@@ -52,9 +50,6 @@ class FakeBackend:
     def generate(self, prompt: str) -> str:
         self.prompts.append(prompt)
         return self._responses.pop(0) if self._responses else ""
-
-    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResponse:
-        return ChatResponse(content="")
 
     def cleanup(self) -> None:
         self.cleaned_up = True
@@ -169,12 +164,6 @@ def test_resolve_companion_srt_via_metadata_and_convention(tmp_path: Path) -> No
     meta = tmp_path / "call_metadata.json"
     meta.write_text(json.dumps({"output_files": {"transcript_path": str(custom_srt)}}), encoding="utf-8")
     assert resolve_companion_srt(ata) == custom_srt
-
-
-def test_build_unified_diff() -> None:
-    diff = build_unified_diff("linha 1\nlinha 2", "linha 1\nlinha 2 alterada", "call_ata.md")
-    assert "-linha 2" in diff
-    assert "+linha 2 alterada" in diff
 
 
 def test_run_interactive_session_requires_file_and_tty(tmp_path: Path) -> None:
